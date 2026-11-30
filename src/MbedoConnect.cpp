@@ -153,7 +153,20 @@ void MbedoConnect::connectWiFi() {
   }
 
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.printf("\n[MbedoConnect] Online (%s) -> %s\n", WiFi.localIP().toString().c_str(), _clientId.c_str());
+    Serial.print("\n[MbedoConnect] Online (");
+    Serial.print(WiFi.localIP());
+    Serial.print(") -> ");
+    Serial.println(_clientId);
+#if defined(ESP8266)
+    // BearSSL X.509 certificate verification requires valid system epoch time
+    if (time(nullptr) < 100000) {
+      configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+      unsigned long ntpWait = millis();
+      while (time(nullptr) < 100000 && millis() - ntpWait < 4000) {
+        delay(100);
+      }
+    }
+#endif
   } else {
     Serial.println("\n[MbedoConnect] WiFi pending; will retry cleanly in run().");
   }
@@ -211,7 +224,11 @@ void MbedoConnect::run() {
   if (_credentialsReady && WiFi.status() != WL_CONNECTED && now - _lastWiFiRetryMs >= _wifiRetryIntervalMs) {
     _lastWiFiRetryMs = now;
     Serial.println("[MbedoConnect] Reconnecting WiFi...");
+#if defined(ESP32) || defined(ESP8266)
     WiFi.reconnect();
+#else
+    WiFi.begin(_wifiSsid.c_str(), _wifiPassword.c_str());
+#endif
   }
 }
 
@@ -317,14 +334,23 @@ bool MbedoConnect::send() {
   serializeJson(_telemetryDoc, body);
 
   bool useHttps = _serverUrl.startsWith("https://");
+#if defined(ESP8266)
+  BearSSL::WiFiClientSecure tlsClient;
+  BearSSL::X509List cert(_rootCa);
+#else
   WiFiClientSecure tlsClient;
+#endif
   WiFiClient plainClient;
   HTTPClient http;
   http.setTimeout(_httpTimeoutMs);
 
   bool begun = false;
   if (useHttps) {
+#if defined(ESP8266)
+    tlsClient.setTrustAnchors(&cert);
+#else
     tlsClient.setCACert(_rootCa);
+#endif
     begun = http.begin(tlsClient, _serverUrl);
   } else {
     begun = http.begin(plainClient, _serverUrl);
@@ -349,7 +375,10 @@ bool MbedoConnect::send() {
     return true;
   }
 
-  Serial.printf("[MbedoConnect] Upload failed (HTTP %d): %s\n", code, response.c_str());
+  Serial.print("[MbedoConnect] Upload failed (HTTP ");
+  Serial.print(code);
+  Serial.print("): ");
+  Serial.println(response);
   return false;
 }
 
@@ -359,14 +388,23 @@ bool MbedoConnect::pollCommands() {
   }
 
   bool useHttps = _commandsUrl.startsWith("https://");
+#if defined(ESP8266)
+  BearSSL::WiFiClientSecure tlsClient;
+  BearSSL::X509List cert(_rootCa);
+#else
   WiFiClientSecure tlsClient;
+#endif
   WiFiClient plainClient;
   HTTPClient http;
   http.setTimeout(_httpTimeoutMs);
 
   bool begun = false;
   if (useHttps) {
+#if defined(ESP8266)
+    tlsClient.setTrustAnchors(&cert);
+#else
     tlsClient.setCACert(_rootCa);
+#endif
     begun = http.begin(tlsClient, _commandsUrl);
   } else {
     begun = http.begin(plainClient, _commandsUrl);

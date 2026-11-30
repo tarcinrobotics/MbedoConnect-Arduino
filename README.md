@@ -11,31 +11,34 @@ Official lightweight C++ SDK for **Mbedo Connect** (`ESP32`, `ESP8266`, and `Ard
 ## Installing in Arduino IDE / PlatformIO
 
 ### 1. Zip Import (Immediate)
-1. Download the `.zip` release of this folder (`packages/arduino-mbedo-connect`).
+1. Download the `.zip` archive from GitHub:
+   `https://github.com/tarcinrobotics/MbedoConnect-Arduino/archive/refs/heads/main.zip` (or pick a tagged release `.zip` under **Releases**).
 2. Install **`ArduinoJson`** from *Arduino IDE → Library Manager*.
-3. Open *Sketch → Include Library → Add .ZIP Library...* and pick `MbedoConnect.zip`.
+3. Open *Sketch → Include Library → Add .ZIP Library...* and pick the downloaded file.
 
 ### 2. PlatformIO (`platformio.ini`)
 ```ini
 lib_deps =
   bblanchon/ArduinoJson@^7
-  https://github.com/tarcin/MbedoConnect-Arduino.git#v1.0.0
+  https://github.com/tarcinrobotics/MbedoConnect-Arduino.git#v1.0.1
 ```
 
 ### 3. Note on Arduino IDE "Preferences"
 - *File → Preferences → Additional Boards Manager URLs* installs **hardware board cores** (ESP32, VEGA ARIES).
-- Libraries install through **Library Manager**, **Add .ZIP Library**, or `arduino-cli lib install --git-url` (with `library.enable_unsafe_install: true`).
+- Libraries install through **Library Manager**, **Add .ZIP Library**, or `arduino-cli lib install --git-url https://github.com/tarcinrobotics/MbedoConnect-Arduino.git#v1.0.1` (with `library.enable_unsafe_install: true`).
 - Inside ESP32 code, `<Preferences.h>` (NVS flash) stores your Wi-Fi password and device `client_secret` securely on-chip so zero secrets live in `.ino` files.
 
 ---
 
-## Publishing as a Standalone GitHub Repo (Subtree Split)
+## Publishing Updates to Standalone GitHub Repo (Subtree Split)
 
 From the root of `mbedo-connect`:
 
 ```bash
 git subtree split --prefix=packages/arduino-mbedo-connect -b mbedo-arduino-lib
-git push https://github.com/<your-org>/MbedoConnect-Arduino.git mbedo-arduino-lib:main
+git push --force https://github.com/tarcinrobotics/MbedoConnect-Arduino.git mbedo-arduino-lib:main
+git tag v1.0.1 mbedo-arduino-lib
+git push https://github.com/tarcinrobotics/MbedoConnect-Arduino.git v1.0.1
 ```
 
-Then create release tag `v1.0.0` on GitHub and submit a PR adding `https://github.com/<your-org>/MbedoConnect-Arduino` to [`arduino/library-registry`](https://github.com/arduino/library-registry) so developers can install **`MbedoConnect`** directly in Arduino Library Manager!
+Then submit a PR adding `https://github.com/tarcinrobotics/MbedoConnect-Arduino` to [`arduino/library-registry`](https://github.com/arduino/library-registry) so developers can install **`MbedoConnect`** directly in Arduino Library Manager!
