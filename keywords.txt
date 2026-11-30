@@ -1,0 +1,24 @@
+# Datatypes
+MbedoConnect	KEYWORD1
+Mbedo	KEYWORD1
+
+# Methods & Functions
+begin	KEYWORD2
+beginFromPreferences	KEYWORD2
+run	KEYWORD2
+set	KEYWORD2
+clearPayload	KEYWORD2
+send	KEYWORD2
+pollCommands	KEYWORD2
+every	KEYWORD2
+onCommand	KEYWORD2
+onAnyCommand	KEYWORD2
+saveCredentials	KEYWORD2
+clearCredentials	KEYWORD2
+isConnected	KEYWORD2
+setServerUrl	KEYWORD2
+setSendTimeout	KEYWORD2
+
+# Constants
+MBEDO_DEFAULT_SERVER_URL	LITERAL1
+MBEDO_DEFAULT_COMMANDS_URL	LITERAL1
