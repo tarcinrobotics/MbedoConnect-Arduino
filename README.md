@@ -30,7 +30,32 @@ lib_deps =
 
 ---
 
-## Publishing Updates to Standalone GitHub Repo (Subtree Split)
+## Local Compilation (Zero Cloud Minutes)
+
+All sketch compilation verification runs locally using Arduino IDE's bundled `arduino-cli`:
+
+```powershell
+# From mbedo-connect root:
+pnpm arduino:compile
+
+# Or target a specific board / auto-install missing cores + ArduinoJson:
+powershell -ExecutionPolicy Bypass -File packages/arduino-mbedo-connect/extras/compile-local.ps1 -Board esp32
+pnpm arduino:setup
+```
+
+---
+
+## Publishing Updates & Releases (Self-Managed)
+
+From the root of `mbedo-connect`, verify locally and push to `tarcinrobotics/MbedoConnect-Arduino` cleanly:
+
+```powershell
+# Compile-verify + subtree-split push to main
+pnpm arduino:publish
+
+# Also create & push the vX.Y.Z tag from library.properties
+powershell -ExecutionPolicy Bypass -File scripts/publish-arduino-lib.ps1 -Tag
+```
 
 From the root of `mbedo-connect`:
 
