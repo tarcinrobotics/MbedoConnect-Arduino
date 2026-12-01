@@ -12,8 +12,14 @@ MbedoConnect::MbedoConnect()
     _pollIntervalMs(0),
     _lastPollMs(0),
     _credentialsReady(false),
+    _keepAlive(MBEDO_DEFAULT_KEEP_ALIVE != 0),
+    _transport(&_defaultTransport),
+    _adapterCount(0),
     _handlerCount(0),
     _anyCallback(nullptr) {
+  for (uint8_t i = 0; i < MBEDO_MAX_ADAPTERS; i++) {
+    _adapters[i] = nullptr;
+  }
   deriveCommandsUrl();
 }
 
@@ -35,15 +41,72 @@ void MbedoConnect::deriveCommandsUrl() {
   }
 }
 
+void MbedoConnect::configureTransport() {
+  if (!_transport) return;
+  MbedoTransportConfig cfg;
+  cfg.clientId = _clientId.c_str();
+  cfg.clientSecret = _clientSecret.c_str();
+  cfg.serverUrl = _serverUrl.c_str();
+  cfg.commandsUrl = _commandsUrl.c_str();
+  cfg.rootCa = _rootCa;
+  cfg.timeoutMs = _httpTimeoutMs;
+  cfg.keepAlive = _keepAlive;
+  _transport->begin(cfg);
+}
+
+void MbedoConnect::setTransport(IMbedoTransport* transport) {
+  IMbedoTransport* next = transport ? transport : &_defaultTransport;
+  if (_transport && _transport != next) {
+    _transport->end();
+  }
+  _transport = next;
+  if (_credentialsReady) {
+    configureTransport();
+  }
+}
+
+IMbedoTransport* MbedoConnect::getTransport() const {
+  return _transport;
+}
+
+bool MbedoConnect::addAdapter(IMbedoProtocolAdapter* adapter) {
+  if (!adapter || _adapterCount >= MBEDO_MAX_ADAPTERS) return false;
+  for (uint8_t i = 0; i < _adapterCount; i++) {
+    if (_adapters[i] == adapter) return true;
+  }
+  _adapters[_adapterCount++] = adapter;
+  return adapter->begin(*this);
+}
+
+void MbedoConnect::clearAdapters() {
+  for (uint8_t i = 0; i < MBEDO_MAX_ADAPTERS; i++) {
+    _adapters[i] = nullptr;
+  }
+  _adapterCount = 0;
+}
+
+void MbedoConnect::setKeepAlive(bool enabled) {
+  _keepAlive = enabled;
+  if (_credentialsReady) {
+    configureTransport();
+  }
+}
+
 void MbedoConnect::setServerUrl(const char* serverUrl) {
   if (serverUrl && strlen(serverUrl) > 0) {
     _serverUrl = serverUrl;
     deriveCommandsUrl();
+    if (_credentialsReady) {
+      configureTransport();
+    }
   }
 }
 
 void MbedoConnect::setSendTimeout(uint16_t timeoutMs) {
   _httpTimeoutMs = timeoutMs >= 500 ? timeoutMs : 500;
+  if (_credentialsReady) {
+    configureTransport();
+  }
 }
 
 void MbedoConnect::setPollInterval(unsigned long intervalMs) {
@@ -76,6 +139,7 @@ bool MbedoConnect::begin(
 
   _credentialsReady = (_clientId.length() > 0 && _clientSecret.length() > 0 && _wifiSsid.length() > 0);
   if (_credentialsReady) {
+    configureTransport();
     connectWiFi();
   } else {
     Serial.println("[MbedoConnect] Warning: missing credentials.");
@@ -113,6 +177,7 @@ bool MbedoConnect::beginFromPreferences(const char* nvsNamespace, const char* fa
   if (_credentialsReady) {
     Serial.print("[MbedoConnect] Loaded NVS credentials for device: ");
     Serial.println(_clientId);
+    configureTransport();
     connectWiFi();
   } else {
     Serial.println("[MbedoConnect] No NVS credentials stored yet. Use WebSerial 'Provision to ESP32 NVS' or send MBEDO_PROVISION:{...}");
@@ -147,6 +212,9 @@ void MbedoConnect::clearCredentials() {
     prefs.end();
   }
   _credentialsReady = false;
+  if (_transport) {
+    _transport->end();
+  }
   Serial.println("[MbedoConnect] Cleared stored NVS credentials.");
 }
 #endif
@@ -250,6 +318,19 @@ void MbedoConnect::run() {
 #endif
   }
 
+  if (_credentialsReady && WiFi.status() == WL_CONNECTED && _transport) {
+    _transport->loop();
+    while (_transport->hasPendingPush()) {
+      if (!pollCommands()) break;
+    }
+  }
+
+  for (uint8_t i = 0; i < _adapterCount; i++) {
+    if (_adapters[i]) {
+      _adapters[i]->loop(*this);
+    }
+  }
+
   if (_pollIntervalMs > 0 && _credentialsReady && WiFi.status() == WL_CONNECTED && now - _lastPollMs >= _pollIntervalMs) {
     _lastPollMs = now;
     pollCommands();
@@ -295,6 +376,22 @@ void MbedoConnect::onAnyCommand(MbedoAnyCommandCallback callback) {
   _anyCallback = callback;
 }
 
+void MbedoConnect::dispatchKey(const char* key, JsonVariantConst value) {
+  if (!key || strlen(key) == 0) return;
+
+  for (uint8_t i = 0; i < _handlerCount; i++) {
+    if (_handlers[i].key == key && _handlers[i].callback) {
+      _handlers[i].callback(value);
+    }
+  }
+
+  for (uint8_t i = 0; i < _adapterCount; i++) {
+    if (_adapters[i]) {
+      _adapters[i]->handleCommand(key, value);
+    }
+  }
+}
+
 void MbedoConnect::dispatchCommandObject(JsonObjectConst cmdObj) {
   if (_anyCallback) {
     _anyCallback(cmdObj);
@@ -317,11 +414,7 @@ void MbedoConnect::dispatchCommandObject(JsonObjectConst cmdObj) {
       wrapperVal = cmdObj;
     }
 
-    for (uint8_t i = 0; i < _handlerCount; i++) {
-      if (_handlers[i].key == cmdName && _handlers[i].callback) {
-        _handlers[i].callback(wrapperVal);
-      }
-    }
+    dispatchKey(cmdName, wrapperVal);
   }
 
   // 2. Dispatch direct RAW_JSON keys (e.g. {"fan1": "ON", "fan1_speed": 3})
@@ -333,11 +426,7 @@ void MbedoConnect::dispatchCommandObject(JsonObjectConst cmdObj) {
     }
     if (cmdName && strcmp(key, cmdName) == 0) continue;
 
-    for (uint8_t i = 0; i < _handlerCount; i++) {
-      if (_handlers[i].key == key && _handlers[i].callback) {
-        _handlers[i].callback(kv.value());
-      }
-    }
+    dispatchKey(key, kv.value());
   }
 
   // 3. Dispatch inner COMMAND_WRAPPER params keys (e.g. {"command":"set_fan","params":{"fan1":"ON"}})
@@ -347,11 +436,7 @@ void MbedoConnect::dispatchCommandObject(JsonObjectConst cmdObj) {
       const char* key = kv.key().c_str();
       if (cmdName && strcmp(key, cmdName) == 0) continue;
 
-      for (uint8_t i = 0; i < _handlerCount; i++) {
-        if (_handlers[i].key == key && _handlers[i].callback) {
-          _handlers[i].callback(kv.value());
-        }
-      }
+      dispatchKey(key, kv.value());
     }
   }
 }
@@ -369,147 +454,35 @@ void MbedoConnect::parseAndDispatchResponse(const String& responseBody) {
   }
 
   JsonArrayConst cmds = respDoc["commands"].as<JsonArrayConst>();
-  if (cmds.isNull()) return;
+  if (!cmds.isNull()) {
+    for (JsonVariantConst item : cmds) {
+      if (item.is<JsonObjectConst>()) {
+        dispatchCommandObject(item.as<JsonObjectConst>());
+      }
+    }
+    return;
+  }
 
-  for (JsonVariantConst item : cmds) {
-    if (item.is<JsonObjectConst>()) {
-      dispatchCommandObject(item.as<JsonObjectConst>());
+  if (respDoc.is<JsonObjectConst>()) {
+    JsonObjectConst obj = respDoc.as<JsonObjectConst>();
+    bool hasNamedCommand = !obj["command"].isNull();
+    bool isPushTransport = (_transport && _transport->supportsPush());
+    bool isAckEnvelope = !obj["ok"].isNull() || (strcmp(obj["type"] | "", "ack") == 0);
+    if (hasNamedCommand || (isPushTransport && !isAckEnvelope)) {
+      dispatchCommandObject(obj);
     }
   }
-}
-
-bool MbedoConnect::performHttpRequest(
-  const String& url,
-  const char* method,
-  const String& requestBody,
-  int& outStatusCode,
-  String& outResponseBody
-) {
-  outStatusCode = 0;
-  outResponseBody = "";
-  bool useHttps = url.startsWith("https://");
-
-#if defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
-  // Minimal HTTP/1.1 transport for Arduino UNO R4 WiFi (WiFiS3) without external HTTPClient library
-  int schemeIdx = url.indexOf("://");
-  if (schemeIdx < 0) return false;
-  String rest = url.substring(schemeIdx + 3);
-  int slashIdx = rest.indexOf('/');
-  String hostPort = slashIdx >= 0 ? rest.substring(0, slashIdx) : rest;
-  String path = slashIdx >= 0 ? rest.substring(slashIdx) : "/";
-
-  String host = hostPort;
-  uint16_t port = useHttps ? 443 : 80;
-  int colonIdx = hostPort.indexOf(':');
-  if (colonIdx >= 0) {
-    host = hostPort.substring(0, colonIdx);
-    port = static_cast<uint16_t>(hostPort.substring(colonIdx + 1).toInt());
-  }
-
-  WiFiSSLClient sslClient;
-  WiFiClient plainClient;
-  Client* transport = useHttps ? static_cast<Client*>(&sslClient) : static_cast<Client*>(&plainClient);
-  transport->setTimeout(_httpTimeoutMs);
-
-  if (!transport->connect(host.c_str(), port)) {
-    Serial.println("[MbedoConnect] Failed to open connection.");
-    return false;
-  }
-
-  transport->print(method);
-  transport->print(" ");
-  transport->print(path);
-  // HTTP/1.0 avoids Transfer-Encoding: chunked framing on raw WiFiClient sockets
-  transport->println(" HTTP/1.0");
-  transport->print("Host: ");
-  transport->println(hostPort);
-  transport->print("x-client-id: ");
-  transport->println(_clientId);
-  transport->print("x-client-secret: ");
-  transport->println(_clientSecret);
-  transport->println("Connection: close");
-  if (requestBody.length() > 0) {
-    transport->println("Content-Type: application/json");
-    transport->print("Content-Length: ");
-    transport->println(requestBody.length());
-  }
-  transport->println();
-  if (requestBody.length() > 0) {
-    transport->print(requestBody);
-  }
-
-  unsigned long start = millis();
-  while (transport->connected() && !transport->available() && millis() - start < _httpTimeoutMs) {
-    delay(10);
-  }
-
-  String statusLine = transport->readStringUntil('\n');
-  statusLine.trim();
-  int sp1 = statusLine.indexOf(' ');
-  if (sp1 >= 0) {
-    outStatusCode = statusLine.substring(sp1 + 1).toInt();
-  }
-
-  // Skip response headers
-  while (transport->connected() || transport->available()) {
-    String headerLine = transport->readStringUntil('\n');
-    headerLine.trim();
-    if (headerLine.length() == 0) break;
-  }
-
-  while (transport->connected() || transport->available()) {
-    while (transport->available()) {
-      outResponseBody += static_cast<char>(transport->read());
-    }
-    if (millis() - start >= _httpTimeoutMs) break;
-    delay(2);
-  }
-  transport->stop();
-  return outStatusCode > 0;
-#else
-#if defined(ESP8266)
-  BearSSL::WiFiClientSecure tlsClient;
-  BearSSL::X509List cert(_rootCa);
-#else
-  WiFiClientSecure tlsClient;
-#endif
-  WiFiClient plainClient;
-  HTTPClient http;
-  http.setTimeout(_httpTimeoutMs);
-
-  bool begun = false;
-  if (useHttps) {
-#if defined(ESP8266)
-    tlsClient.setTrustAnchors(&cert);
-#else
-    tlsClient.setCACert(_rootCa);
-#endif
-    begun = http.begin(tlsClient, url);
-  } else {
-    begun = http.begin(plainClient, url);
-  }
-
-  if (!begun) {
-    Serial.println("[MbedoConnect] Failed to open connection.");
-    return false;
-  }
-
-  http.addHeader("x-client-id", _clientId);
-  http.addHeader("x-client-secret", _clientSecret);
-  if (requestBody.length() > 0) {
-    http.addHeader("Content-Type", "application/json");
-  }
-
-  outStatusCode = strcmp(method, "POST") == 0 ? http.POST(requestBody) : http.GET();
-  outResponseBody = outStatusCode > 0 ? http.getString() : String();
-  http.end();
-  return outStatusCode > 0;
-#endif
 }
 
 bool MbedoConnect::send() {
-  if (!_credentialsReady || WiFi.status() != WL_CONNECTED) {
+  if (!_credentialsReady || WiFi.status() != WL_CONNECTED || !_transport || !_transport->isReady()) {
     return false;
+  }
+
+  for (uint8_t i = 0; i < _adapterCount; i++) {
+    if (_adapters[i]) {
+      _adapters[i]->collectTelemetry(*this);
+    }
   }
 
   _telemetryDoc["rssi"] = WiFi.RSSI();
@@ -520,7 +493,7 @@ bool MbedoConnect::send() {
 
   int code = 0;
   String response;
-  if (!performHttpRequest(_serverUrl, "POST", body, code, response)) {
+  if (!_transport->sendTelemetry(body, code, response)) {
     return false;
   }
 
@@ -538,13 +511,13 @@ bool MbedoConnect::send() {
 }
 
 bool MbedoConnect::pollCommands() {
-  if (!_credentialsReady || WiFi.status() != WL_CONNECTED) {
+  if (!_credentialsReady || WiFi.status() != WL_CONNECTED || !_transport || !_transport->isReady()) {
     return false;
   }
 
   int code = 0;
   String response;
-  if (!performHttpRequest(_commandsUrl, "GET", "", code, response)) {
+  if (!_transport->pollCommands(code, response)) {
     return false;
   }
 

@@ -1,0 +1,45 @@
+#pragma once
+
+#include <Arduino.h>
+
+/**
+ * Connection parameters passed by MbedoConnect to any northbound IMbedoTransport.
+ */
+struct MbedoTransportConfig {
+  const char* clientId;
+  const char* clientSecret;
+  const char* serverUrl;
+  const char* commandsUrl;
+  const char* rootCa;
+  uint16_t timeoutMs;
+  bool keepAlive;
+};
+
+/**
+ * Abstract northbound transport (HTTPS, WebSocket, MQTT, CoAP, etc.)
+ * connecting MbedoConnect to the Mbedo Connect backend or edge gateway.
+ */
+class IMbedoTransport {
+public:
+  virtual ~IMbedoTransport() {}
+
+  virtual const char* name() const = 0;
+  virtual bool begin(const MbedoTransportConfig& config) = 0;
+  virtual void end() {}
+  virtual void loop() {}
+  virtual bool isReady() const = 0;
+
+  virtual bool sendTelemetry(
+    const String& payload,
+    int& outStatusCode,
+    String& outResponseBody
+  ) = 0;
+
+  virtual bool pollCommands(
+    int& outStatusCode,
+    String& outResponseBody
+  ) = 0;
+
+  virtual bool supportsPush() const { return false; }
+  virtual bool hasPendingPush() const { return false; }
+};

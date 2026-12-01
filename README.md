@@ -2,9 +2,10 @@
 
 Official lightweight C++ SDK for **Mbedo Connect** (`ESP32`, `ESP8266`, and `Arduino UNO R4 WiFi`).
 
-- Encapsulates ingestion endpoints (`https://connect.mbedo.in/api/v1/telemetry`), TLS Root CAs, auth headers, and `ArduinoJson` formatting.
+- Encapsulates ingestion endpoints (`https://connect.mbedo.in/api/v1/telemetry`), TLS Root CAs, auth headers, and `ArduinoJson` formatting with persistent **HTTP/TLS Keep-Alive** on ESP32 & ESP8266.
 - Supports **Zero-Secret ESP32 NVS Flash (`<Preferences.h>`)** provisioning via **WebSerial** (`MBEDO_PROVISION:{...}`).
-- Receives live **Spaces & 2.5D SCADA** toggles (`Mbedo.onCommand(...)`) even over HTTPS-only networks where MQTT ports are firewalled.
+- Receives live **Spaces & 2.5D SCADA** toggles (`Mbedo.onCommand(...)`) over **HTTPS**, **WebSockets (`wss://`)**, or **MQTT / MQTTS (`3.1.1`)** via swappable `IMbedoTransport` backends.
+- Built-in zero-dependency **Modbus RTU (RS-485)** and **Modbus TCP (Port 502)** adapters (`<MbedoModbus.h>`) bridge industrial PLCs, VFDs, and energy meters directly to Mbedo Connect.
 
 ---
 
@@ -30,40 +31,93 @@ lib_deps =
 
 ---
 
+## Multi-Protocol Transports & Modbus Gateways
+
+`MbedoConnect` keeps `ArduinoJson` as its **only** external dependency while letting you opt in to faster transports and industrial fieldbuses cleanly:
+
+### 1. Swappable Northbound Transports (`IMbedoTransport`)
+- **HTTPS + Keep-Alive (Default)**: Reuses TLS/TCP sockets on ESP32 & ESP8266 (`Mbedo.setKeepAlive(true)`).
+- **WebSocket Push (`#include <MbedoWsTransport.h>`)**: Full-duplex `ws://` / `wss://` on port 443 with sub-50 ms command push (`Mbedo.setTransport(&ws)`).
+- **MQTT 3.1.1 / MQTTS (`#include <MbedoMqttTransport.h>`)**: QoS 1 publish/subscribe, keep-alive, and retained `"online"` / `"offline"` LWT status (`Mbedo.setTransport(&mqtt)`).
+
+```cpp
+#include <MbedoConnect.h>
+#include <MbedoWsTransport.h>
+
+MbedoWsTransport ws("wss://connect.mbedo.in/api/v1/ws");
+
+void setup() {
+  Mbedo.setTransport(&ws);
+  Mbedo.begin("my_device", "my_secret", "WiFi_SSID", "WiFi_PASS");
+}
+```
+
+### 2. Modbus RTU & Modbus TCP (`#include <MbedoModbus.h>`)
+Poll coils, discrete inputs, 16/32-bit integers, and IEEE-754 floats into `Mbedo.send()`, and bind Spaces/Control Deck commands straight to Modbus coil/register writes:
+
+```cpp
+#include <MbedoConnect.h>
+#include <MbedoModbus.h>
+
+MbedoModbusRTU modbus(Serial2, /*deRePin=*/4);
+
+void setup() {
+  Serial2.begin(9600, SERIAL_8N1, 16, 17);
+  modbus.mapInputFloat(1, 0x0000, "voltage_v");
+  modbus.bindCoilCommand(1, 0x0001, "pump1");
+  Mbedo.addAdapter(&modbus);
+  Mbedo.beginFromPreferences();
+}
+```
+
+### Examples Included
+- `01_QuickStart_HTTPS` — Minimal HTTPS telemetry sketch
+- `02_ZeroSecret_Preferences_Provision` — ESP32 NVS Flash provisioning via WebSerial
+- `03_Spaces_Appliance_Control` — Control Deck & Spaces 2.5D SCADA handlers
+- `04_Modbus_RTU_Gateway` — RS-485 Modbus RTU meter/PLC gateway
+- `05_Modbus_TCP_Bridge` — LAN Modbus TCP PLC/inverter bridge
+- `06_WebSocket_Realtime_Control` — Persistent `wss://` real-time push & telemetry
+- `07_MQTT_Telemetry_And_LWT` — MQTT 3.1.1 / MQTTS QoS 1 + LWT presence
+
+---
+
 ## Local Compilation (Zero Cloud Minutes)
 
-All sketch compilation verification runs locally using Arduino IDE's bundled `arduino-cli`:
+All sketch compilation verification runs locally using Arduino IDE's bundled `arduino-cli` (or `arduino-cli` in `PATH`):
 
 ```powershell
-# From mbedo-connect root:
-pnpm arduino:compile
+# Compile all installed board targets (ESP32, ESP8266, Arduino UNO R4 WiFi):
+powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1
 
-# Or target a specific board / auto-install missing cores + ArduinoJson:
-powershell -ExecutionPolicy Bypass -File packages/arduino-mbedo-connect/extras/compile-local.ps1 -Board esp32
-pnpm arduino:setup
+# Target a specific board or auto-install missing cores + ArduinoJson:
+powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -Board esp32
+powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -InstallMissing
+```
+
+On macOS/Linux:
+
+```bash
+bash extras/compile-local.sh all
 ```
 
 ---
 
 ## Publishing Updates & Releases (Self-Managed)
 
-From the root of `mbedo-connect`, verify locally and push to `tarcinrobotics/MbedoConnect-Arduino` cleanly:
+Use `extras/release.ps1` to validate Arduino Library Manager compliance, compile all examples locally, bump the version in `library.properties` & `README.md`, commit, create tag `vX.Y.Z`, and push `origin main --tags`:
 
 ```powershell
-# Compile-verify + subtree-split push to main
-pnpm arduino:publish
+# Compliance check + local compilation only (no git/version mutations):
+powershell -ExecutionPolicy Bypass -File extras/release.ps1 -CheckOnly
 
-# Also create & push the vX.Y.Z tag from library.properties
-powershell -ExecutionPolicy Bypass -File scripts/publish-arduino-lib.ps1 -Tag
+# Preview a patch release without modifying files or pushing:
+powershell -ExecutionPolicy Bypass -File extras/release.ps1 -Bump patch -DryRun
+
+# Bump patch version, compile, commit, tag vX.Y.Z, and push origin main --tags:
+powershell -ExecutionPolicy Bypass -File extras/release.ps1 -Bump patch
+
+# Or release an explicit version:
+powershell -ExecutionPolicy Bypass -File extras/release.ps1 -Version 1.2.0
 ```
 
-From the root of `mbedo-connect`:
-
-```bash
-git subtree split --prefix=packages/arduino-mbedo-connect -b mbedo-arduino-lib
-git push --force https://github.com/tarcinrobotics/MbedoConnect-Arduino.git mbedo-arduino-lib:main
-git tag v1.1.0 mbedo-arduino-lib
-git push https://github.com/tarcinrobotics/MbedoConnect-Arduino.git v1.1.0
-```
-
-Then submit a PR adding `https://github.com/tarcinrobotics/MbedoConnect-Arduino` to [`arduino/library-registry`](https://github.com/arduino/library-registry) so developers can install **`MbedoConnect`** directly in Arduino Library Manager!
+Once tagged on GitHub, submit a PR adding `https://github.com/tarcinrobotics/MbedoConnect-Arduino` to [`arduino/library-registry`](https://github.com/arduino/library-registry) (`repositories.txt`) so developers can install **`MbedoConnect`** directly in Arduino Library Manager.

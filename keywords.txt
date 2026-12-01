@@ -1,6 +1,15 @@
 # Datatypes
 MbedoConnect	KEYWORD1
 Mbedo	KEYWORD1
+IMbedoTransport	KEYWORD1
+IMbedoProtocolAdapter	KEYWORD1
+MbedoHttpTransport	KEYWORD1
+MbedoModbusBase	KEYWORD1
+MbedoModbusRTU	KEYWORD1
+MbedoModbusTCP	KEYWORD1
+MbedoSocketClient	KEYWORD1
+MbedoWsTransport	KEYWORD1
+MbedoMqttTransport	KEYWORD1
 
 # Methods & Functions
 begin	KEYWORD2
@@ -18,9 +27,40 @@ setPollInterval	KEYWORD2
 saveCredentials	KEYWORD2
 clearCredentials	KEYWORD2
 isConnected	KEYWORD2
+getClientId	KEYWORD2
 setServerUrl	KEYWORD2
 setSendTimeout	KEYWORD2
+setTransport	KEYWORD2
+getTransport	KEYWORD2
+addAdapter	KEYWORD2
+clearAdapters	KEYWORD2
+setKeepAlive	KEYWORD2
+mapCoil	KEYWORD2
+mapDiscreteInput	KEYWORD2
+mapHoldingU16	KEYWORD2
+mapHoldingS16	KEYWORD2
+mapInputU16	KEYWORD2
+mapInputS16	KEYWORD2
+mapHoldingU32	KEYWORD2
+mapInputU32	KEYWORD2
+mapHoldingFloat	KEYWORD2
+mapInputFloat	KEYWORD2
+bindCoilCommand	KEYWORD2
+bindRegisterCommand	KEYWORD2
+writeCoil	KEYWORD2
+writeRegister	KEYWORD2
+writeMultipleCoils	KEYWORD2
+writeMultipleRegisters	KEYWORD2
+readRegisters	KEYWORD2
+setBroker	KEYWORD2
+setTopics	KEYWORD2
+setQos	KEYWORD2
+setPingInterval	KEYWORD2
+setKeepAliveInterval	KEYWORD2
+supportsPush	KEYWORD2
+hasPendingPush	KEYWORD2
 
 # Constants
 MBEDO_DEFAULT_SERVER_URL	LITERAL1
 MBEDO_DEFAULT_COMMANDS_URL	LITERAL1
+MBEDO_DEFAULT_WS_URL	LITERAL1

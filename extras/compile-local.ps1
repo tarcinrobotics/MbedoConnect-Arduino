@@ -3,9 +3,9 @@
   Locally compile-verifies MbedoConnect example sketches using arduino-cli (saving GitHub Actions minutes).
 
 .USAGE
-  powershell -ExecutionPolicy Bypass -File packages/arduino-mbedo-connect/extras/compile-local.ps1
-  powershell -ExecutionPolicy Bypass -File packages/arduino-mbedo-connect/extras/compile-local.ps1 -Board esp32
-  powershell -ExecutionPolicy Bypass -File packages/arduino-mbedo-connect/extras/compile-local.ps1 -InstallMissing
+  powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1
+  powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -Board esp32
+  powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -InstallMissing
 #>
 param(
   [ValidateSet('all', 'esp32', 'esp8266', 'r4')]
@@ -70,7 +70,11 @@ $targets = @(
     Sketches = @(
       'examples/01_QuickStart_HTTPS',
       'examples/02_ZeroSecret_Preferences_Provision',
-      'examples/03_Spaces_Appliance_Control'
+      'examples/03_Spaces_Appliance_Control',
+      'examples/04_Modbus_RTU_Gateway',
+      'examples/05_Modbus_TCP_Bridge',
+      'examples/06_WebSocket_Realtime_Control',
+      'examples/07_MQTT_Telemetry_And_LWT'
     )
   },
   @{
@@ -80,7 +84,11 @@ $targets = @(
     BoardUrl = 'https://arduino.esp8266.com/stable/package_esp8266com_index.json'
     Sketches = @(
       'examples/01_QuickStart_HTTPS',
-      'examples/03_Spaces_Appliance_Control'
+      'examples/03_Spaces_Appliance_Control',
+      'examples/04_Modbus_RTU_Gateway',
+      'examples/05_Modbus_TCP_Bridge',
+      'examples/06_WebSocket_Realtime_Control',
+      'examples/07_MQTT_Telemetry_And_LWT'
     )
   },
   @{
@@ -90,7 +98,11 @@ $targets = @(
     BoardUrl = ''
     Sketches = @(
       'examples/01_QuickStart_HTTPS',
-      'examples/03_Spaces_Appliance_Control'
+      'examples/03_Spaces_Appliance_Control',
+      'examples/04_Modbus_RTU_Gateway',
+      'examples/05_Modbus_TCP_Bridge',
+      'examples/06_WebSocket_Realtime_Control',
+      'examples/07_MQTT_Telemetry_And_LWT'
     )
   }
 )

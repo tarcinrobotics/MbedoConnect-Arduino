@@ -3,22 +3,12 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include "MbedoConfig.h"
+#include "MbedoTransport.h"
+#include "MbedoAdapter.h"
+#include "MbedoHttpTransport.h"
 
 #if defined(ESP32)
-  #include <WiFi.h>
-  #include <WiFiClientSecure.h>
-  #include <HTTPClient.h>
   #include <Preferences.h>
-#elif defined(ESP8266)
-  #include <ESP8266WiFi.h>
-  #include <WiFiClientSecure.h>
-  #include <ESP8266HTTPClient.h>
-#elif defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
-  #include <WiFiS3.h>
-#else
-  #include <WiFi.h>
-  #include <WiFiClientSecure.h>
-  #include <HTTPClient.h>
 #endif
 
 typedef void (*MbedoCommandCallback)(JsonVariantConst value);
@@ -60,7 +50,7 @@ public:
   void clearCredentials();
 #endif
 
-  // Call continuously inside Arduino loop(): maintains Wi-Fi, handles USB Serial NVS provisioning, and optional background polling
+  // Call continuously inside Arduino loop(): maintains Wi-Fi, handles USB Serial NVS provisioning, pumps transport & adapters, and runs optional background polling
   void run();
 
   // Non-blocking periodic timer helper
@@ -76,10 +66,10 @@ public:
   void set(const char* key, const char* value);
   void set(const char* key, const String& value);
 
-  // Upload accumulated telemetry over HTTPS and dispatch any queued Spaces/Control-Deck commands
+  // Upload accumulated telemetry over active transport and dispatch any queued Spaces/Control-Deck commands
   bool send();
 
-  // Poll queued commands independently over HTTPS GET /api/v1/commands/pending
+  // Poll queued commands independently over active transport
   bool pollCommands();
 
   // Optional background command polling interval inside run() (0 = disabled, piggyback on send() only)
@@ -90,6 +80,17 @@ public:
 
   // Register a catch-all callback for full incoming JSON command objects
   void onAnyCommand(MbedoAnyCommandCallback callback);
+
+  // Swap northbound cloud/edge transport (nullptr restores default HTTPS transport)
+  void setTransport(IMbedoTransport* transport);
+  IMbedoTransport* getTransport() const;
+
+  // Attach a southbound protocol adapter (e.g. Modbus RTU/TCP, ESP-NOW, CAN)
+  bool addAdapter(IMbedoProtocolAdapter* adapter);
+  void clearAdapters();
+
+  // Toggle persistent HTTP/TLS keep-alive on the default HTTPS transport (ESP32/ESP8266)
+  void setKeepAlive(bool enabled);
 
   void setServerUrl(const char* serverUrl);
   void setSendTimeout(uint16_t timeoutMs);
@@ -118,6 +119,13 @@ private:
   unsigned long _pollIntervalMs;
   unsigned long _lastPollMs;
   bool _credentialsReady;
+  bool _keepAlive;
+
+  MbedoHttpTransport _defaultTransport;
+  IMbedoTransport* _transport;
+
+  IMbedoProtocolAdapter* _adapters[MBEDO_MAX_ADAPTERS];
+  uint8_t _adapterCount;
 
 #if ARDUINOJSON_VERSION_MAJOR >= 7
   JsonDocument _telemetryDoc;
@@ -130,15 +138,10 @@ private:
   MbedoAnyCommandCallback _anyCallback;
 
   void deriveCommandsUrl();
+  void configureTransport();
   void connectWiFi();
   void processSerialProvisioning();
-  bool performHttpRequest(
-    const String& url,
-    const char* method,
-    const String& requestBody,
-    int& outStatusCode,
-    String& outResponseBody
-  );
+  void dispatchKey(const char* key, JsonVariantConst value);
   void dispatchCommandObject(JsonObjectConst cmdObj);
   void parseAndDispatchResponse(const String& responseBody);
 };
