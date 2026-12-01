@@ -96,7 +96,7 @@ $targets = @(
 )
 
 if ($Board -ne 'all') {
-  $targets = $targets | Where-Object { $_.Key -eq $Board }
+  $targets = @($targets | Where-Object { $_.Key -eq $Board })
 }
 
 $compiled = 0
