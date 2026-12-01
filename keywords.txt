@@ -13,6 +13,8 @@ pollCommands	KEYWORD2
 every	KEYWORD2
 onCommand	KEYWORD2
 onAnyCommand	KEYWORD2
+isOn	KEYWORD2
+setPollInterval	KEYWORD2
 saveCredentials	KEYWORD2
 clearCredentials	KEYWORD2
 isConnected	KEYWORD2

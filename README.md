@@ -20,12 +20,12 @@ Official lightweight C++ SDK for **Mbedo Connect** (`ESP32`, `ESP8266`, and `Ard
 ```ini
 lib_deps =
   bblanchon/ArduinoJson@^7
-  https://github.com/tarcinrobotics/MbedoConnect-Arduino.git#v1.0.1
+  https://github.com/tarcinrobotics/MbedoConnect-Arduino.git#v1.1.0
 ```
 
 ### 3. Note on Arduino IDE "Preferences"
 - *File → Preferences → Additional Boards Manager URLs* installs **hardware board cores** (ESP32, VEGA ARIES).
-- Libraries install through **Library Manager**, **Add .ZIP Library**, or `arduino-cli lib install --git-url https://github.com/tarcinrobotics/MbedoConnect-Arduino.git#v1.0.1` (with `library.enable_unsafe_install: true`).
+- Libraries install through **Library Manager**, **Add .ZIP Library**, or `arduino-cli lib install --git-url https://github.com/tarcinrobotics/MbedoConnect-Arduino.git#v1.1.0` (with `library.enable_unsafe_install: true`).
 - Inside ESP32 code, `<Preferences.h>` (NVS flash) stores your Wi-Fi password and device `client_secret` securely on-chip so zero secrets live in `.ino` files.
 
 ---
@@ -37,8 +37,8 @@ From the root of `mbedo-connect`:
 ```bash
 git subtree split --prefix=packages/arduino-mbedo-connect -b mbedo-arduino-lib
 git push --force https://github.com/tarcinrobotics/MbedoConnect-Arduino.git mbedo-arduino-lib:main
-git tag v1.0.1 mbedo-arduino-lib
-git push https://github.com/tarcinrobotics/MbedoConnect-Arduino.git v1.0.1
+git tag v1.1.0 mbedo-arduino-lib
+git push https://github.com/tarcinrobotics/MbedoConnect-Arduino.git v1.1.0
 ```
 
 Then submit a PR adding `https://github.com/tarcinrobotics/MbedoConnect-Arduino` to [`arduino/library-registry`](https://github.com/arduino/library-registry) so developers can install **`MbedoConnect`** directly in Arduino Library Manager!

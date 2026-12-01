@@ -13,6 +13,8 @@
   #include <ESP8266WiFi.h>
   #include <WiFiClientSecure.h>
   #include <ESP8266HTTPClient.h>
+#elif defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
+  #include <WiFiS3.h>
 #else
   #include <WiFi.h>
   #include <WiFiClientSecure.h>
@@ -25,6 +27,9 @@ typedef void (*MbedoAnyCommandCallback)(JsonObjectConst commandDoc);
 class MbedoConnect {
 public:
   MbedoConnect();
+
+  // Helper to evaluate boolean/string/integer actuator values ("ON", 1, true, "HIGH")
+  static bool isOn(JsonVariantConst value);
 
   // Connect using explicit credentials passed from sketch
   bool begin(
@@ -55,7 +60,7 @@ public:
   void clearCredentials();
 #endif
 
-  // Call continuously inside Arduino loop(): maintains Wi-Fi and handles USB Serial NVS provisioning
+  // Call continuously inside Arduino loop(): maintains Wi-Fi, handles USB Serial NVS provisioning, and optional background polling
   void run();
 
   // Non-blocking periodic timer helper
@@ -77,7 +82,10 @@ public:
   // Poll queued commands independently over HTTPS GET /api/v1/commands/pending
   bool pollCommands();
 
-  // Register a callback for a specific key (e.g. "fan1", "relay1", "ac_temp")
+  // Optional background command polling interval inside run() (0 = disabled, piggyback on send() only)
+  void setPollInterval(unsigned long intervalMs);
+
+  // Register a callback for a command or key (e.g. "toggle_relay", "set_speed", "fan1", "relay1")
   bool onCommand(const char* key, MbedoCommandCallback callback);
 
   // Register a catch-all callback for full incoming JSON command objects
@@ -107,6 +115,8 @@ private:
   unsigned long _wifiRetryIntervalMs;
   unsigned long _lastWiFiRetryMs;
   unsigned long _lastEveryTickMs;
+  unsigned long _pollIntervalMs;
+  unsigned long _lastPollMs;
   bool _credentialsReady;
 
 #if ARDUINOJSON_VERSION_MAJOR >= 7
@@ -122,6 +132,13 @@ private:
   void deriveCommandsUrl();
   void connectWiFi();
   void processSerialProvisioning();
+  bool performHttpRequest(
+    const String& url,
+    const char* method,
+    const String& requestBody,
+    int& outStatusCode,
+    String& outResponseBody
+  );
   void dispatchCommandObject(JsonObjectConst cmdObj);
   void parseAndDispatchResponse(const String& responseBody);
 };

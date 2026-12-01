@@ -15,12 +15,18 @@ void setup() {
   Serial.begin(115200);
   pinMode(RELAY_PIN, OUTPUT);
 
+#if defined(ESP32)
   Mbedo.beginFromPreferences();
+#else
+  // Non-ESP32 boards (ESP8266 / Arduino R4 WiFi) use begin() directly
+  Mbedo.begin("YOUR_CLIENT_ID", "YOUR_CLIENT_SECRET", "YOUR_WIFI_SSID", "YOUR_WIFI_PASS");
+#endif
 
   Mbedo.onCommand("relay1", [](JsonVariantConst val) {
-    bool isOn = (val.as<String>() == "ON" || val.as<int>() == 1);
+    bool isOn = MbedoConnect::isOn(val);
     digitalWrite(RELAY_PIN, isOn ? HIGH : LOW);
-    Serial.printf("[Spaces] relay1 -> %s\n", isOn ? "ON" : "OFF");
+    Serial.print("[Spaces] relay1 -> ");
+    Serial.println(isOn ? "ON" : "OFF");
   });
 }
 

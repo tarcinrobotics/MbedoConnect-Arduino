@@ -9,10 +9,21 @@ MbedoConnect::MbedoConnect()
     _wifiRetryIntervalMs(10000),
     _lastWiFiRetryMs(0),
     _lastEveryTickMs(0),
+    _pollIntervalMs(0),
+    _lastPollMs(0),
     _credentialsReady(false),
     _handlerCount(0),
     _anyCallback(nullptr) {
   deriveCommandsUrl();
+}
+
+bool MbedoConnect::isOn(JsonVariantConst value) {
+  if (value.is<bool>()) return value.as<bool>();
+  if (value.is<int>() || value.is<long>()) return value.as<long>() != 0;
+  String s = value.as<String>();
+  s.trim();
+  s.toUpperCase();
+  return s == "ON" || s == "1" || s == "TRUE" || s == "HIGH";
 }
 
 void MbedoConnect::deriveCommandsUrl() {
@@ -33,6 +44,10 @@ void MbedoConnect::setServerUrl(const char* serverUrl) {
 
 void MbedoConnect::setSendTimeout(uint16_t timeoutMs) {
   _httpTimeoutMs = timeoutMs >= 500 ? timeoutMs : 500;
+}
+
+void MbedoConnect::setPollInterval(unsigned long intervalMs) {
+  _pollIntervalMs = intervalMs;
 }
 
 bool MbedoConnect::isConnected() const {
@@ -96,7 +111,8 @@ bool MbedoConnect::beginFromPreferences(const char* nvsNamespace, const char* fa
 
   _credentialsReady = (_clientId.length() > 0 && _clientSecret.length() > 0 && _wifiSsid.length() > 0);
   if (_credentialsReady) {
-    Serial.printf("[MbedoConnect] Loaded NVS credentials for device: %s\n", _clientId.c_str());
+    Serial.print("[MbedoConnect] Loaded NVS credentials for device: ");
+    Serial.println(_clientId);
     connectWiFi();
   } else {
     Serial.println("[MbedoConnect] No NVS credentials stored yet. Use WebSerial 'Provision to ESP32 NVS' or send MBEDO_PROVISION:{...}");
@@ -138,7 +154,9 @@ void MbedoConnect::clearCredentials() {
 void MbedoConnect::connectWiFi() {
   if (_wifiSsid.length() == 0) return;
 
+#if defined(ESP32) || defined(ESP8266)
   WiFi.mode(WIFI_STA);
+#endif
 #if defined(ESP32)
   WiFi.persistent(false);
   WiFi.setAutoReconnect(true);
@@ -194,7 +212,8 @@ void MbedoConnect::processSerialProvisioning() {
 #endif
     DeserializationError err = deserializeJson(doc, jsonPart);
     if (err) {
-      Serial.printf("[MbedoConnect] Invalid provision JSON: %s\n", err.c_str());
+      Serial.print("[MbedoConnect] Invalid provision JSON: ");
+      Serial.println(err.c_str());
       return;
     }
 
@@ -229,6 +248,11 @@ void MbedoConnect::run() {
 #else
     WiFi.begin(_wifiSsid.c_str(), _wifiPassword.c_str());
 #endif
+  }
+
+  if (_pollIntervalMs > 0 && _credentialsReady && WiFi.status() == WL_CONNECTED && now - _lastPollMs >= _pollIntervalMs) {
+    _lastPollMs = now;
+    pollCommands();
   }
 }
 
@@ -276,9 +300,39 @@ void MbedoConnect::dispatchCommandObject(JsonObjectConst cmdObj) {
     _anyCallback(cmdObj);
   }
 
-  // Handle direct RAW_JSON keys (e.g. {"fan1": "ON", "fan1_speed": 3})
+  // 1. Dispatch named COMMAND_WRAPPER commands (e.g. {"command":"toggle_relay","params":{"state":"ON"}})
+  const char* cmdName = cmdObj["command"] | (const char*)nullptr;
+  if (cmdName && strlen(cmdName) > 0) {
+    JsonVariantConst wrapperVal = cmdObj["params"];
+    if (wrapperVal.is<JsonObjectConst>()) {
+      JsonObjectConst paramsObj = wrapperVal.as<JsonObjectConst>();
+      if (!paramsObj["state"].isNull()) {
+        wrapperVal = paramsObj["state"];
+      } else if (!paramsObj["value"].isNull()) {
+        wrapperVal = paramsObj["value"];
+      } else if (!paramsObj[cmdName].isNull()) {
+        wrapperVal = paramsObj[cmdName];
+      }
+    } else if (wrapperVal.isNull()) {
+      wrapperVal = cmdObj;
+    }
+
+    for (uint8_t i = 0; i < _handlerCount; i++) {
+      if (_handlers[i].key == cmdName && _handlers[i].callback) {
+        _handlers[i].callback(wrapperVal);
+      }
+    }
+  }
+
+  // 2. Dispatch direct RAW_JSON keys (e.g. {"fan1": "ON", "fan1_speed": 3})
   for (JsonPairConst kv : cmdObj) {
     const char* key = kv.key().c_str();
+    if (strcmp(key, "command") == 0 || strcmp(key, "params") == 0 ||
+        strcmp(key, "requestId") == 0 || strcmp(key, "timestamp") == 0) {
+      continue;
+    }
+    if (cmdName && strcmp(key, cmdName) == 0) continue;
+
     for (uint8_t i = 0; i < _handlerCount; i++) {
       if (_handlers[i].key == key && _handlers[i].callback) {
         _handlers[i].callback(kv.value());
@@ -286,11 +340,13 @@ void MbedoConnect::dispatchCommandObject(JsonObjectConst cmdObj) {
     }
   }
 
-  // Also unpack nested COMMAND_WRAPPER params ({"command":"set_fan","params":{"speed":100}})
+  // 3. Dispatch inner COMMAND_WRAPPER params keys (e.g. {"command":"set_fan","params":{"fan1":"ON"}})
   if (cmdObj["params"].is<JsonObjectConst>()) {
     JsonObjectConst params = cmdObj["params"].as<JsonObjectConst>();
     for (JsonPairConst kv : params) {
       const char* key = kv.key().c_str();
+      if (cmdName && strcmp(key, cmdName) == 0) continue;
+
       for (uint8_t i = 0; i < _handlerCount; i++) {
         if (_handlers[i].key == key && _handlers[i].callback) {
           _handlers[i].callback(kv.value());
@@ -322,18 +378,95 @@ void MbedoConnect::parseAndDispatchResponse(const String& responseBody) {
   }
 }
 
-bool MbedoConnect::send() {
-  if (!_credentialsReady || WiFi.status() != WL_CONNECTED) {
+bool MbedoConnect::performHttpRequest(
+  const String& url,
+  const char* method,
+  const String& requestBody,
+  int& outStatusCode,
+  String& outResponseBody
+) {
+  outStatusCode = 0;
+  outResponseBody = "";
+  bool useHttps = url.startsWith("https://");
+
+#if defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
+  // Minimal HTTP/1.1 transport for Arduino UNO R4 WiFi (WiFiS3) without external HTTPClient library
+  int schemeIdx = url.indexOf("://");
+  if (schemeIdx < 0) return false;
+  String rest = url.substring(schemeIdx + 3);
+  int slashIdx = rest.indexOf('/');
+  String hostPort = slashIdx >= 0 ? rest.substring(0, slashIdx) : rest;
+  String path = slashIdx >= 0 ? rest.substring(slashIdx) : "/";
+
+  String host = hostPort;
+  uint16_t port = useHttps ? 443 : 80;
+  int colonIdx = hostPort.indexOf(':');
+  if (colonIdx >= 0) {
+    host = hostPort.substring(0, colonIdx);
+    port = static_cast<uint16_t>(hostPort.substring(colonIdx + 1).toInt());
+  }
+
+  WiFiSSLClient sslClient;
+  WiFiClient plainClient;
+  Client* transport = useHttps ? static_cast<Client*>(&sslClient) : static_cast<Client*>(&plainClient);
+  transport->setTimeout(_httpTimeoutMs);
+
+  if (!transport->connect(host.c_str(), port)) {
+    Serial.println("[MbedoConnect] Failed to open connection.");
     return false;
   }
 
-  _telemetryDoc["rssi"] = WiFi.RSSI();
-  _telemetryDoc["uptime"] = millis() / 1000;
+  transport->print(method);
+  transport->print(" ");
+  transport->print(path);
+  // HTTP/1.0 avoids Transfer-Encoding: chunked framing on raw WiFiClient sockets
+  transport->println(" HTTP/1.0");
+  transport->print("Host: ");
+  transport->println(hostPort);
+  transport->print("x-client-id: ");
+  transport->println(_clientId);
+  transport->print("x-client-secret: ");
+  transport->println(_clientSecret);
+  transport->println("Connection: close");
+  if (requestBody.length() > 0) {
+    transport->println("Content-Type: application/json");
+    transport->print("Content-Length: ");
+    transport->println(requestBody.length());
+  }
+  transport->println();
+  if (requestBody.length() > 0) {
+    transport->print(requestBody);
+  }
 
-  String body;
-  serializeJson(_telemetryDoc, body);
+  unsigned long start = millis();
+  while (transport->connected() && !transport->available() && millis() - start < _httpTimeoutMs) {
+    delay(10);
+  }
 
-  bool useHttps = _serverUrl.startsWith("https://");
+  String statusLine = transport->readStringUntil('\n');
+  statusLine.trim();
+  int sp1 = statusLine.indexOf(' ');
+  if (sp1 >= 0) {
+    outStatusCode = statusLine.substring(sp1 + 1).toInt();
+  }
+
+  // Skip response headers
+  while (transport->connected() || transport->available()) {
+    String headerLine = transport->readStringUntil('\n');
+    headerLine.trim();
+    if (headerLine.length() == 0) break;
+  }
+
+  while (transport->connected() || transport->available()) {
+    while (transport->available()) {
+      outResponseBody += static_cast<char>(transport->read());
+    }
+    if (millis() - start >= _httpTimeoutMs) break;
+    delay(2);
+  }
+  transport->stop();
+  return outStatusCode > 0;
+#else
 #if defined(ESP8266)
   BearSSL::WiFiClientSecure tlsClient;
   BearSSL::X509List cert(_rootCa);
@@ -351,9 +484,9 @@ bool MbedoConnect::send() {
 #else
     tlsClient.setCACert(_rootCa);
 #endif
-    begun = http.begin(tlsClient, _serverUrl);
+    begun = http.begin(tlsClient, url);
   } else {
-    begun = http.begin(plainClient, _serverUrl);
+    begun = http.begin(plainClient, url);
   }
 
   if (!begun) {
@@ -361,13 +494,35 @@ bool MbedoConnect::send() {
     return false;
   }
 
-  http.addHeader("Content-Type", "application/json");
   http.addHeader("x-client-id", _clientId);
   http.addHeader("x-client-secret", _clientSecret);
+  if (requestBody.length() > 0) {
+    http.addHeader("Content-Type", "application/json");
+  }
 
-  int code = http.POST(body);
-  String response = code > 0 ? http.getString() : String();
+  outStatusCode = strcmp(method, "POST") == 0 ? http.POST(requestBody) : http.GET();
+  outResponseBody = outStatusCode > 0 ? http.getString() : String();
   http.end();
+  return outStatusCode > 0;
+#endif
+}
+
+bool MbedoConnect::send() {
+  if (!_credentialsReady || WiFi.status() != WL_CONNECTED) {
+    return false;
+  }
+
+  _telemetryDoc["rssi"] = WiFi.RSSI();
+  _telemetryDoc["uptime"] = millis() / 1000;
+
+  String body;
+  serializeJson(_telemetryDoc, body);
+
+  int code = 0;
+  String response;
+  if (!performHttpRequest(_serverUrl, "POST", body, code, response)) {
+    return false;
+  }
 
   if (code >= 200 && code < 300) {
     parseAndDispatchResponse(response);
@@ -387,37 +542,11 @@ bool MbedoConnect::pollCommands() {
     return false;
   }
 
-  bool useHttps = _commandsUrl.startsWith("https://");
-#if defined(ESP8266)
-  BearSSL::WiFiClientSecure tlsClient;
-  BearSSL::X509List cert(_rootCa);
-#else
-  WiFiClientSecure tlsClient;
-#endif
-  WiFiClient plainClient;
-  HTTPClient http;
-  http.setTimeout(_httpTimeoutMs);
-
-  bool begun = false;
-  if (useHttps) {
-#if defined(ESP8266)
-    tlsClient.setTrustAnchors(&cert);
-#else
-    tlsClient.setCACert(_rootCa);
-#endif
-    begun = http.begin(tlsClient, _commandsUrl);
-  } else {
-    begun = http.begin(plainClient, _commandsUrl);
+  int code = 0;
+  String response;
+  if (!performHttpRequest(_commandsUrl, "GET", "", code, response)) {
+    return false;
   }
-
-  if (!begun) return false;
-
-  http.addHeader("x-client-id", _clientId);
-  http.addHeader("x-client-secret", _clientSecret);
-
-  int code = http.GET();
-  String response = code > 0 ? http.getString() : String();
-  http.end();
 
   if (code >= 200 && code < 300) {
     parseAndDispatchResponse(response);
