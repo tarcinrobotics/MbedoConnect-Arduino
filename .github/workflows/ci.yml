@@ -1,0 +1,30 @@
+name: Arduino CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Install ArduinoJson and Board Cores
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls \
+            https://espressif.github.io/arduino-esp32/package_esp32_index.json \
+            https://arduino.esp8266.com/stable/package_esp8266com_index.json
+          arduino-cli core update-index
+          arduino-cli lib install ArduinoJson
+          arduino-cli core install esp32:esp32 esp8266:esp8266 arduino:renesas_uno
+
+      - name: Compile Smoke Suite (ESP32, ESP8266, UNO R4 WiFi)
+        run: bash extras/compile-local.sh all smoke
