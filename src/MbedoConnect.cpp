@@ -377,13 +377,19 @@ void MbedoConnect::connectWiFi() {
     Serial.print(F(") -> "));
     Serial.println(_clientId);
 #if defined(ESP8266)
-    // BearSSL X.509 certificate verification requires valid system epoch time
-    if (time(nullptr) < 100000) {
-      configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+    // BearSSL X.509 certificate verification requires valid system epoch time (Nov 2023+)
+    if (time(nullptr) < 1700000000L) {
+      Serial.print(F("[MbedoConnect] Syncing NTP clock"));
+      configTime(0, 0, "pool.ntp.org", "time.google.com", "time.nist.gov");
       unsigned long ntpWait = millis();
-      while (time(nullptr) < 100000 && millis() - ntpWait < 4000) {
-        delay(100);
+      while (time(nullptr) < 1700000000L && millis() - ntpWait < 8000) {
+        delay(150);
         yield();
+      }
+      if (time(nullptr) >= 1700000000L) {
+        Serial.println(F(" OK"));
+      } else {
+        Serial.println(F(" pending (will finish in background)"));
       }
     }
 #endif
@@ -455,6 +461,15 @@ void MbedoConnect::run() {
   }
 
   if (_credentialsReady && WiFi.status() == WL_CONNECTED && _transport) {
+#if defined(ESP8266)
+    if (time(nullptr) < 1700000000L) {
+      static unsigned long lastNtpKickMs = 0;
+      if (lastNtpKickMs == 0 || now - lastNtpKickMs >= 15000UL) {
+        lastNtpKickMs = now;
+        configTime(0, 0, "pool.ntp.org", "time.google.com", "time.nist.gov");
+      }
+    }
+#endif
     _transport->loop();
     while (_transport->hasPendingPush()) {
       if (!pollCommands()) break;
@@ -689,6 +704,10 @@ bool MbedoConnect::send() {
       Serial.print(code);
       Serial.print(F("): "));
       Serial.println(response);
+    } else {
+      Serial.print(F("[MbedoConnect] Upload failed (transport="));
+      Serial.print(_transport->name());
+      Serial.println(F(")"));
     }
   }
 

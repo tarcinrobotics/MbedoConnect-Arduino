@@ -286,6 +286,14 @@ inline bool MbedoWsTransport::dequeueMessage(String& outMsg) {
 
 inline bool MbedoWsTransport::connectHandshake() {
   if (!isReady()) return false;
+  _lastConnectAttemptMs = millis();
+
+#if defined(ESP8266)
+  if (_useTls && !_allowInsecure && time(nullptr) < 1700000000L) {
+    Serial.println(F("[MbedoWs] Waiting for NTP clock sync before TLS handshake..."));
+    return false;
+  }
+#endif
 
   if (!_socket.connect(_host.c_str(), _port, _useTls, _rootCa, _timeoutMs, _allowInsecure)) {
     return false;
@@ -297,10 +305,15 @@ inline bool MbedoWsTransport::connectHandshake() {
   }
   String wsKey = mbedo_ws_detail::base64Encode(nonce, sizeof(nonce));
 
+  String hostHeader = _host;
+  if (_port != (_useTls ? 443 : 80)) {
+    hostHeader += ":" + String(_port);
+  }
+
   String req;
   req.reserve(320);
   req += "GET " + _path + " HTTP/1.1\r\n";
-  req += "Host: " + _host + ":" + String(_port) + "\r\n";
+  req += "Host: " + hostHeader + "\r\n";
   req += "Upgrade: websocket\r\n";
   req += "Connection: Upgrade\r\n";
   req += "Sec-WebSocket-Key: " + wsKey + "\r\n";
@@ -309,12 +322,15 @@ inline bool MbedoWsTransport::connectHandshake() {
   req += "x-client-secret: " + _clientSecret + "\r\n\r\n";
 
   if (!_socket.writeAll(reinterpret_cast<const uint8_t*>(req.c_str()), req.length())) {
+    Serial.println(F("[MbedoWs] Failed writing HTTP Upgrade request."));
     _socket.stop();
     return false;
   }
 
   String statusLine;
   if (!_socket.readLine(statusLine, _timeoutMs) || statusLine.indexOf("101") < 0) {
+    Serial.print(F("[MbedoWs] Handshake rejected: "));
+    Serial.println(statusLine.length() > 0 ? statusLine : F("(timeout)"));
     _socket.stop();
     return false;
   }
@@ -344,12 +360,14 @@ inline bool MbedoWsTransport::connectHandshake() {
   }
 
   if (!upgradeOk || !acceptOk) {
+    Serial.println(F("[MbedoWs] Invalid Upgrade or Sec-WebSocket-Accept header."));
     _socket.stop();
     return false;
   }
 
   _connected = true;
   _lastPingMs = millis();
+  Serial.println(F("[MbedoWs] Connected."));
   return true;
 }
 
@@ -512,6 +530,9 @@ inline bool MbedoWsTransport::sendTelemetry(
 
   if (!_connected || !_socket.connected()) {
     _connected = false;
+    if (_lastConnectAttemptMs != 0 && millis() - _lastConnectAttemptMs < _reconnectIntervalMs) {
+      return false;
+    }
     if (!connectHandshake()) {
       return false;
     }

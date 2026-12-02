@@ -260,6 +260,21 @@ bool MbedoHttpTransport::performHttpRequest(
     }
 
     // Stale keep-alive socket closed by peer: tear down and retry once on a fresh connection.
+    if (attempt + 1 == maxAttempts) {
+      Serial.print(F("[MbedoHttp] Request failed ("));
+      Serial.print(HTTPClient::errorToString(outStatusCode));
+      Serial.println(')');
+#if defined(ESP8266)
+      if (useHttps) {
+        char sslErr[96] = {0};
+        _tlsClient.getLastSSLError(sslErr, sizeof(sslErr));
+        if (sslErr[0] != '\0') {
+          Serial.print(F("[MbedoHttp] BearSSL: "));
+          Serial.println(sslErr);
+        }
+      }
+#endif
+    }
     resetConnections();
   }
 

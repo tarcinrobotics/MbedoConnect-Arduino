@@ -132,7 +132,32 @@ inline bool MbedoSocketClient::connect(
 
   Client* c = stream();
   c->setTimeout(timeoutMs >= 500 ? timeoutMs : 500);
-  return c->connect(host, port);
+  if (c->connect(host, port)) {
+    return true;
+  }
+
+  Serial.print(F("[MbedoSocket] Connect failed: "));
+  Serial.print(host);
+  Serial.print(':');
+  Serial.println(port);
+#if defined(ESP8266)
+  if (useTls) {
+    char errBuf[96] = {0};
+    int errCode = _tls.getLastSSLError(errBuf, sizeof(errBuf));
+    Serial.print(F("[MbedoSocket] BearSSL err="));
+    Serial.print(errCode);
+    if (errBuf[0] != '\0') {
+      Serial.print(F(" ("));
+      Serial.print(errBuf);
+      Serial.print(')');
+    }
+    Serial.print(F(", heap="));
+    Serial.print(ESP.getFreeHeap());
+    Serial.print(F(", time="));
+    Serial.println(static_cast<unsigned long>(time(nullptr)));
+  }
+#endif
+  return false;
 }
 
 inline void MbedoSocketClient::stop() {
