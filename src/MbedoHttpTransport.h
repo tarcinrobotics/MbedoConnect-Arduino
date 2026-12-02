@@ -20,7 +20,7 @@
 
 /**
  * Default HTTPS/HTTP northbound transport supporting persistent HTTP/1.1 Keep-Alive
- * on ESP32/ESP8266 and HTTP/1.0 WiFiS3 sockets on Arduino UNO R4 WiFi.
+ * on ESP32/ESP8266, BearSSL Session resumption on ESP8266, and chunked WiFiS3 reads on UNO R4 WiFi.
  */
 class MbedoHttpTransport : public IMbedoTransport {
 public:
@@ -50,6 +50,10 @@ public:
     String& outResponseBody
   ) override;
 
+#if defined(ESP8266)
+  void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes);
+#endif
+
 private:
   String _clientId;
   String _clientSecret;
@@ -64,6 +68,7 @@ private:
   #if defined(ESP8266)
   BearSSL::WiFiClientSecure _tlsClient;
   BearSSL::X509List* _cert;
+  BearSSL::Session _tlsSession;
   #else
   WiFiClientSecure _tlsClient;
   #endif

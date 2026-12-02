@@ -1,6 +1,46 @@
 #include "MbedoConnect.h"
 #include "MbedoCerts.h"
 
+const char MBEDO_ROOT_CA_PEM[] PROGMEM = R"EOF(
+-----BEGIN CERTIFICATE-----
+MIICCTCCAY6gAwIBAgINAgPlwGjvYxqccpBQUjAKBggqhkjOPQQDAzBHMQswCQYD
+VQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZpY2VzIExMQzEUMBIG
+A1UEAxMLR1RTIFJvb3QgUjQwHhcNMTYwNjIyMDAwMDAwWhcNMzYwNjIyMDAwMDAw
+WjBHMQswCQYDVQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZpY2Vz
+IExMQzEUMBIGA1UEAxMLR1RTIFJvb3QgUjQwdjAQBgcqhkjOPQIBBgUrgQQAIgNi
+AATzdHOnaItgrkO4NcWBMHtLSZ37wWHO5t5GvWvVYRg1rkDdc/eJkTBa6zzuhXyi
+QHY7qca4R9gq55KRanPpsXI5nymfopjTX15YhmUPoYRlBtHci8nHc8iMai/lxKvR
+HYqjQjBAMA4GA1UdDwEB/wQEAwIBhjAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQW
+BBSATNbrdP9JNqPV2Py1PsVq8JQdjDAKBggqhkjOPQQDAwNpADBmAjEA6ED/g94D
+9J+uHXqnLrmvT/aDHQ4thQEd0dlq7A/Cr8deVl5c1RxYIigL9zC2L7F8AjEA8GE8
+p/SgguMh1YQdc4acLa/KNJvxn7kjNuK8YAOdgLOaVsjh4rsUecrNIdSUtUlD
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
+TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh
+cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4
+WhcNMzUwNjA0MTEwNDM4WjBPMQswCQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJu
+ZXQgU2VjdXJpdHkgUmVzZWFyY2ggR3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBY
+MTCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBAK3oJHP0FDfzm54rVygc
+h77ct984kIxuPOZXoHj3dcKi/vVqbvYATyjb3miGbESTtrFj/RQSa78f0uoxmyF
++0TM8ukj13Xnfs7j/EvEhmkvBioZxaUpmZmyPfjxwv60pIgbz5MDmgK7iS4+3mX
+6UA5/TR5d8mUgjU+g4rk8Kb4Mu0UlXjIB0ttov0DiNewNwIRt18jA8+o+u3dpjq
++sWT8KOEUt+zwvo/7V3LvSye0rgTBIlDHCNAymg4VMk7BPZ7hm/ELNKjD+Jo2FR
+3qyHB5T0Y3HsLuJvW5iB4YlcNHlsdu87kGJ55tukmi8mxdAQ4Q7e2RCOFvu396j
+3x+UCB5iPNgiV5+I3lg02dZ77DnKxHZu8A/lJBdiB3QW0KtZB6awBdpUKD9jf1b
+0SHzUvKBds0pjBqAlkd25HN7rOrFleaJ1/ctaJxQZBKT5ZPt0m9STJEadao0xAH
+0ahmbWnOlFuhjuefXKnEgV4We0+UXgVCwOPjdAvBbI+e0ocS3MFEvzG6uBQE3xD
+k3SzynTnjh8BCNAw1FtxNrQHusEwMFxIt4I7mKZ9YIqioymCzLq9gwQbooMDQaH
+WBfEbwrbwqHyGO0aoSCqI3Haadr8faqU9GY/rOPNk3sgrDQoo//fb4hVC1CLQJ1
+3hef4Y53CIrU7m2Ys6xt0nUW7/vGT1M0NPAgMBAAGjQjBAMA4GA1UdDwEB/wQE
+AwIBBjAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBR5tFnme7bl5AFzgAiIyBpY
+9umbbjANBgkqhkiG9w0BAQsFAAOCAgEAVR9YqbyyqFDQDLHYGmkgJykIrGF1XIpu
++ILlaS/V9lZLubhzEFnTIZd+50xx+7LSYK05qAvqFyFWhfFQDlnrzuBZ6brJFe+
+GnY+EgPbk6ZGQ3BebYhtF8GaV0nxvwuo77x/Py9auJ/GpsMiu/X1+mvoiBOv/2X
+kApUs5O6h0v3mbH+jV8Z8gN+G24B+32jN1zE8A==
+-----END CERTIFICATE-----
+)EOF";
+
 MbedoConnect::MbedoConnect()
   : _serverUrl(MBEDO_DEFAULT_SERVER_URL),
     _ackUrl(MBEDO_DEFAULT_ACK_URL),
@@ -18,6 +58,7 @@ MbedoConnect::MbedoConnect()
     _offlineBufferEnabled(false),
     _offlineFlushIntervalMs(250),
     _lastOfflineFlushMs(0),
+    _offlineQueue(nullptr),
     _offlineHead(0),
     _offlineTail(0),
     _offlineCount(0),
@@ -29,6 +70,11 @@ MbedoConnect::MbedoConnect()
     _adapters[i] = nullptr;
   }
   deriveCommandsUrl();
+}
+
+MbedoConnect::~MbedoConnect() {
+  delete[] _offlineQueue;
+  _offlineQueue = nullptr;
 }
 
 bool MbedoConnect::isOn(JsonVariantConst value) {
@@ -106,6 +152,13 @@ void MbedoConnect::setKeepAlive(bool enabled) {
 void MbedoConnect::setOfflineBuffer(bool enabled, uint16_t flushIntervalMs) {
   _offlineBufferEnabled = enabled;
   _offlineFlushIntervalMs = flushIntervalMs >= 50 ? flushIntervalMs : 50;
+  if (enabled && !_offlineQueue) {
+    _offlineQueue = new String[MBEDO_OFFLINE_QUEUE_SIZE];
+  } else if (!enabled && _offlineQueue) {
+    clearOfflineBuffer();
+    delete[] _offlineQueue;
+    _offlineQueue = nullptr;
+  }
 }
 
 uint8_t MbedoConnect::getOfflineQueueCount() const {
@@ -113,8 +166,10 @@ uint8_t MbedoConnect::getOfflineQueueCount() const {
 }
 
 void MbedoConnect::clearOfflineBuffer() {
-  for (uint8_t i = 0; i < MBEDO_OFFLINE_QUEUE_SIZE; i++) {
-    _offlineQueue[i] = "";
+  if (_offlineQueue) {
+    for (uint8_t i = 0; i < MBEDO_OFFLINE_QUEUE_SIZE; i++) {
+      _offlineQueue[i] = "";
+    }
   }
   _offlineHead = 0;
   _offlineTail = 0;
@@ -214,7 +269,7 @@ bool MbedoConnect::begin(
     configureTransport();
     connectWiFi();
   } else {
-    Serial.println("[MbedoConnect] Warning: missing credentials.");
+    Serial.println(F("[MbedoConnect] Warning: missing credentials."));
   }
   return _credentialsReady;
 }
@@ -227,7 +282,7 @@ bool MbedoConnect::beginFromPreferences(const char* nvsNamespace, const char* fa
 
   Preferences prefs;
   if (!prefs.begin(_nvsNamespace.c_str(), true)) {
-    Serial.println("[MbedoConnect] Failed to open NVS Preferences.");
+    Serial.println(F("[MbedoConnect] Failed to open NVS Preferences."));
     return false;
   }
 
@@ -247,12 +302,12 @@ bool MbedoConnect::beginFromPreferences(const char* nvsNamespace, const char* fa
 
   _credentialsReady = (_clientId.length() > 0 && _clientSecret.length() > 0 && _wifiSsid.length() > 0);
   if (_credentialsReady) {
-    Serial.print("[MbedoConnect] Loaded NVS credentials for device: ");
+    Serial.print(F("[MbedoConnect] Loaded NVS credentials for device: "));
     Serial.println(_clientId);
     configureTransport();
     connectWiFi();
   } else {
-    Serial.println("[MbedoConnect] No NVS credentials stored yet. Use WebSerial 'Provision to ESP32 NVS' or send MBEDO_PROVISION:{...}");
+    Serial.println(F("[MbedoConnect] No NVS credentials stored yet. Use WebSerial 'Provision to ESP32 NVS' or send MBEDO_PROVISION:{...}"));
   }
   return _credentialsReady;
 }
@@ -287,7 +342,7 @@ void MbedoConnect::clearCredentials() {
   if (_transport) {
     _transport->end();
   }
-  Serial.println("[MbedoConnect] Cleared stored NVS credentials.");
+  Serial.println(F("[MbedoConnect] Cleared stored NVS credentials."));
 }
 #endif
 
@@ -303,17 +358,17 @@ void MbedoConnect::connectWiFi() {
 #endif
   WiFi.begin(_wifiSsid.c_str(), _wifiPassword.c_str());
 
-  Serial.print("[MbedoConnect] Connecting WiFi");
+  Serial.print(F("[MbedoConnect] Connecting WiFi"));
   unsigned long start = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) {
     delay(350);
-    Serial.print(".");
+    Serial.print(F("."));
   }
 
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.print("\n[MbedoConnect] Online (");
+    Serial.print(F("\n[MbedoConnect] Online ("));
     Serial.print(WiFi.localIP());
-    Serial.print(") -> ");
+    Serial.print(F(") -> "));
     Serial.println(_clientId);
 #if defined(ESP8266)
     // BearSSL X.509 certificate verification requires valid system epoch time
@@ -326,7 +381,7 @@ void MbedoConnect::connectWiFi() {
     }
 #endif
   } else {
-    Serial.println("\n[MbedoConnect] WiFi pending; will retry cleanly in run().");
+    Serial.println(F("\n[MbedoConnect] WiFi pending; will retry cleanly in run()."));
   }
 }
 
@@ -352,7 +407,7 @@ void MbedoConnect::processSerialProvisioning() {
 #endif
     DeserializationError err = deserializeJson(doc, jsonPart);
     if (err) {
-      Serial.print("[MbedoConnect] Invalid provision JSON: ");
+      Serial.print(F("[MbedoConnect] Invalid provision JSON: "));
       Serial.println(err.c_str());
       return;
     }
@@ -364,12 +419,12 @@ void MbedoConnect::processSerialProvisioning() {
     const char* url = doc["serverUrl"] | "";
 
     if (strlen(id) == 0 || strlen(secret) == 0 || strlen(ssid) == 0) {
-      Serial.println("[MbedoConnect] Provision payload must include id, secret, and ssid.");
+      Serial.println(F("[MbedoConnect] Provision payload must include id, secret, and ssid."));
       return;
     }
 
     if (saveCredentials(id, secret, ssid, pass, strlen(url) > 0 ? url : nullptr)) {
-      Serial.println("[MbedoConnect] Saved credentials to NVS flash. Connecting...");
+      Serial.println(F("[MbedoConnect] Saved credentials to NVS flash. Connecting..."));
       beginFromPreferences(_nvsNamespace.c_str());
     }
   }
@@ -382,7 +437,7 @@ void MbedoConnect::run() {
   unsigned long now = millis();
   if (_credentialsReady && WiFi.status() != WL_CONNECTED && now - _lastWiFiRetryMs >= _wifiRetryIntervalMs) {
     _lastWiFiRetryMs = now;
-    Serial.println("[MbedoConnect] Reconnecting WiFi...");
+    Serial.println(F("[MbedoConnect] Reconnecting WiFi..."));
 #if defined(ESP32) || defined(ESP8266)
     WiFi.reconnect();
 #else
@@ -560,7 +615,7 @@ void MbedoConnect::parseAndDispatchResponse(const String& responseBody) {
 }
 
 void MbedoConnect::enqueueOffline(const String& payload) {
-  if (!_offlineBufferEnabled || payload.length() == 0) return;
+  if (!_offlineBufferEnabled || !_offlineQueue || payload.length() == 0) return;
   if (_offlineCount >= MBEDO_OFFLINE_QUEUE_SIZE) {
     _offlineHead = (_offlineHead + 1) % MBEDO_OFFLINE_QUEUE_SIZE;
     _offlineCount--;
@@ -571,7 +626,7 @@ void MbedoConnect::enqueueOffline(const String& payload) {
 }
 
 void MbedoConnect::flushOfflineBuffer() {
-  if (!_offlineBufferEnabled || _offlineCount == 0) return;
+  if (!_offlineBufferEnabled || !_offlineQueue || _offlineCount == 0) return;
   if (!_credentialsReady || WiFi.status() != WL_CONNECTED || !_transport || !_transport->isReady()) {
     return;
   }
@@ -610,6 +665,7 @@ bool MbedoConnect::send() {
 
   if (online) {
     String body;
+    body.reserve(measureJson(_telemetryDoc) + 1);
     serializeJson(_telemetryDoc, body);
 
     int code = 0;
@@ -620,9 +676,9 @@ bool MbedoConnect::send() {
         clearPayload();
         return true;
       }
-      Serial.print("[MbedoConnect] Upload failed (HTTP ");
+      Serial.print(F("[MbedoConnect] Upload failed (HTTP "));
       Serial.print(code);
-      Serial.print("): ");
+      Serial.print(F("): "));
       Serial.println(response);
     }
   }
@@ -630,6 +686,7 @@ bool MbedoConnect::send() {
   if (_offlineBufferEnabled) {
     _telemetryDoc["queued"] = true;
     String queuedBody;
+    queuedBody.reserve(measureJson(_telemetryDoc) + 1);
     serializeJson(_telemetryDoc, queuedBody);
     enqueueOffline(queuedBody);
     clearPayload();

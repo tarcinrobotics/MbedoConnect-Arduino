@@ -133,6 +133,12 @@ public:
   inline void setWrapTelemetry(bool wrapTelemetry);
   inline bool isSocketConnected();
 
+#if defined(ESP8266)
+  inline void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) {
+    _socket.setTlsBufferSizes(rxBytes, txBytes);
+  }
+#endif
+
 private:
   String _wsUrl;
   String _host;
@@ -440,19 +446,22 @@ inline void MbedoWsTransport::processIncomingFrames() {
     String msg;
     if (payloadLen > 0) {
       msg.reserve(static_cast<unsigned int>(payloadLen));
-      uint8_t buf[128];
+      uint8_t buf[129];
       size_t remaining = static_cast<size_t>(payloadLen);
       size_t idx = 0;
       while (remaining > 0) {
-        size_t chunk = remaining > sizeof(buf) ? sizeof(buf) : remaining;
+        size_t chunk = remaining > (sizeof(buf) - 1) ? (sizeof(buf) - 1) : remaining;
         if (!_socket.readExact(buf, chunk, _timeoutMs)) {
           end();
           return;
         }
-        for (size_t i = 0; i < chunk; i++) {
-          uint8_t b = masked ? (buf[i] ^ mask[(idx + i) % 4]) : buf[i];
-          msg += static_cast<char>(b);
+        if (masked) {
+          for (size_t i = 0; i < chunk; i++) {
+            buf[i] ^= mask[(idx + i) % 4];
+          }
         }
+        buf[chunk] = '\0';
+        msg += reinterpret_cast<const char*>(buf);
         idx += chunk;
         remaining -= chunk;
       }

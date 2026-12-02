@@ -23,6 +23,14 @@ MbedoHttpTransport::~MbedoHttpTransport() {
 #endif
 }
 
+#if defined(ESP8266)
+void MbedoHttpTransport::setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) {
+  if (rxBytes >= 512 && txBytes >= 512) {
+    _tlsClient.setBufferSizes(rxBytes, txBytes);
+  }
+}
+#endif
+
 bool MbedoHttpTransport::begin(const MbedoTransportConfig& config) {
   bool rootCaChanged = (_rootCa != config.rootCa);
   bool urlChanged = (_serverUrl != (config.serverUrl ? config.serverUrl : ""));
@@ -112,7 +120,7 @@ bool MbedoHttpTransport::performHttpRequest(
   bool useHttps = url.startsWith("https://");
 
 #if defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
-  // Minimal HTTP/1.0 transport for Arduino UNO R4 WiFi (WiFiS3) avoiding chunked-encoding framing
+  // Minimal HTTP/1.0 transport for Arduino UNO R4 WiFi (WiFiS3) with chunked RX reads
   int schemeIdx = url.indexOf("://");
   if (schemeIdx < 0) return false;
   String rest = url.substring(schemeIdx + 3);
@@ -134,24 +142,24 @@ bool MbedoHttpTransport::performHttpRequest(
   transport->setTimeout(_timeoutMs);
 
   if (!transport->connect(host.c_str(), port)) {
-    Serial.println("[MbedoConnect] Failed to open connection.");
+    Serial.println(F("[MbedoConnect] Failed to open connection."));
     return false;
   }
 
   transport->print(method);
-  transport->print(" ");
+  transport->print(F(" "));
   transport->print(path);
-  transport->println(" HTTP/1.0");
-  transport->print("Host: ");
+  transport->println(F(" HTTP/1.0"));
+  transport->print(F("Host: "));
   transport->println(hostPort);
-  transport->print("x-client-id: ");
+  transport->print(F("x-client-id: "));
   transport->println(_clientId);
-  transport->print("x-client-secret: ");
+  transport->print(F("x-client-secret: "));
   transport->println(_clientSecret);
-  transport->println("Connection: close");
+  transport->println(F("Connection: close"));
   if (requestBody.length() > 0) {
-    transport->println("Content-Type: application/json");
-    transport->print("Content-Length: ");
+    transport->println(F("Content-Type: application/json"));
+    transport->print(F("Content-Length: "));
     transport->println(requestBody.length());
   }
   transport->println();
@@ -161,7 +169,7 @@ bool MbedoHttpTransport::performHttpRequest(
 
   unsigned long start = millis();
   while (transport->connected() && !transport->available() && millis() - start < _timeoutMs) {
-    delay(10);
+    delay(5);
   }
 
   String statusLine = transport->readStringUntil('\n');
@@ -171,16 +179,34 @@ bool MbedoHttpTransport::performHttpRequest(
     outStatusCode = statusLine.substring(sp1 + 1).toInt();
   }
 
-  // Skip response headers
+  int contentLength = -1;
   while (transport->connected() || transport->available()) {
     String headerLine = transport->readStringUntil('\n');
     headerLine.trim();
     if (headerLine.length() == 0) break;
+    if (headerLine.startsWith("Content-Length:") || headerLine.startsWith("content-length:")) {
+      contentLength = headerLine.substring(15).toInt();
+    }
   }
 
+  if (contentLength > 0 && contentLength <= 4096) {
+    outResponseBody.reserve(static_cast<unsigned int>(contentLength));
+  } else {
+    outResponseBody.reserve(128);
+  }
+
+  uint8_t rxBuf[129];
   while (transport->connected() || transport->available()) {
-    while (transport->available()) {
-      outResponseBody += static_cast<char>(transport->read());
+    int avail = transport->available();
+    if (avail > 0) {
+      size_t toRead = static_cast<size_t>(avail);
+      if (toRead > sizeof(rxBuf) - 1) toRead = sizeof(rxBuf) - 1;
+      int n = transport->read(rxBuf, toRead);
+      if (n > 0) {
+        rxBuf[n] = '\0';
+        outResponseBody += reinterpret_cast<const char*>(rxBuf);
+        continue;
+      }
     }
     if (millis() - start >= _timeoutMs) break;
     delay(2);
@@ -200,6 +226,7 @@ bool MbedoHttpTransport::performHttpRequest(
 #if defined(ESP8266)
         _cert = new BearSSL::X509List(_rootCa);
         _tlsClient.setTrustAnchors(_cert);
+        _tlsClient.setSession(&_tlsSession);
 #else
         _tlsClient.setCACert(_rootCa);
 #endif
@@ -211,18 +238,22 @@ bool MbedoHttpTransport::performHttpRequest(
     }
 
     if (!begun) {
-      Serial.println("[MbedoConnect] Failed to open connection.");
+      Serial.println(F("[MbedoConnect] Failed to open connection."));
       return false;
     }
 
-    _http.addHeader("x-client-id", _clientId);
-    _http.addHeader("x-client-secret", _clientSecret);
+    _http.addHeader(F("x-client-id"), _clientId);
+    _http.addHeader(F("x-client-secret"), _clientSecret);
     if (requestBody.length() > 0) {
-      _http.addHeader("Content-Type", "application/json");
+      _http.addHeader(F("Content-Type"), F("application/json"));
     }
 
     outStatusCode = strcmp(method, "POST") == 0 ? _http.POST(requestBody) : _http.GET();
     if (outStatusCode > 0) {
+      int sz = _http.getSize();
+      if (sz > 0 && sz <= 4096) {
+        outResponseBody.reserve(static_cast<unsigned int>(sz));
+      }
       outResponseBody = _http.getString();
       _http.end();
       return true;

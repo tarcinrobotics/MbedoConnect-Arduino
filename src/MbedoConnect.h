@@ -20,6 +20,7 @@ class MbedoConnect {
   friend class MbedoOta;
 public:
   MbedoConnect();
+  ~MbedoConnect();
 
   // Helper to evaluate boolean/string/integer actuator values ("ON", 1, true, "HIGH")
   static bool isOn(JsonVariantConst value);
@@ -141,7 +142,7 @@ private:
   bool _offlineBufferEnabled;
   uint16_t _offlineFlushIntervalMs;
   unsigned long _lastOfflineFlushMs;
-  String _offlineQueue[MBEDO_OFFLINE_QUEUE_SIZE];
+  String* _offlineQueue;
   uint8_t _offlineHead;
   uint8_t _offlineTail;
   uint8_t _offlineCount;

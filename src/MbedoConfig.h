@@ -2,8 +2,13 @@
 
 /**
  * Compile-time overridable defaults for MbedoConnect.
- * Enterprise / self-hosted users can define overrides before #include <MbedoConnect.h>.
+ * Define MBEDO_LOW_MEMORY (or specific overrides) before #include <MbedoConnect.h>
+ * to tune static RAM usage on constrained boards.
  */
+#if !defined(MBEDO_LOW_MEMORY) && (defined(ESP8266) || defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS))
+  #define MBEDO_LOW_MEMORY 1
+#endif
+
 #ifndef MBEDO_DEFAULT_SERVER_URL
 #define MBEDO_DEFAULT_SERVER_URL "https://connect.mbedo.in/api/v1/telemetry"
 #endif
@@ -21,19 +26,35 @@
 #endif
 
 #ifndef MBEDO_PUSH_QUEUE_SIZE
-#define MBEDO_PUSH_QUEUE_SIZE 4
+  #ifdef MBEDO_LOW_MEMORY
+    #define MBEDO_PUSH_QUEUE_SIZE 3
+  #else
+    #define MBEDO_PUSH_QUEUE_SIZE 4
+  #endif
 #endif
 
 #ifndef MBEDO_OFFLINE_QUEUE_SIZE
-#define MBEDO_OFFLINE_QUEUE_SIZE 8
+  #ifdef MBEDO_LOW_MEMORY
+    #define MBEDO_OFFLINE_QUEUE_SIZE 4
+  #else
+    #define MBEDO_OFFLINE_QUEUE_SIZE 8
+  #endif
 #endif
 
 #ifndef MBEDO_MAX_COMMAND_HANDLERS
-#define MBEDO_MAX_COMMAND_HANDLERS 16
+  #ifdef MBEDO_LOW_MEMORY
+    #define MBEDO_MAX_COMMAND_HANDLERS 8
+  #else
+    #define MBEDO_MAX_COMMAND_HANDLERS 16
+  #endif
 #endif
 
 #ifndef MBEDO_MAX_ADAPTERS
-#define MBEDO_MAX_ADAPTERS 8
+  #ifdef MBEDO_LOW_MEMORY
+    #define MBEDO_MAX_ADAPTERS 4
+  #else
+    #define MBEDO_MAX_ADAPTERS 8
+  #endif
 #endif
 
 #ifndef MBEDO_MODBUS_MAX_POINTS
@@ -49,7 +70,11 @@
 #endif
 
 #ifndef MBEDO_ESPNOW_QUEUE_SIZE
-#define MBEDO_ESPNOW_QUEUE_SIZE 6
+  #ifdef MBEDO_LOW_MEMORY
+    #define MBEDO_ESPNOW_QUEUE_SIZE 4
+  #else
+    #define MBEDO_ESPNOW_QUEUE_SIZE 6
+  #endif
 #endif
 
 #ifndef MBEDO_CAN_MAX_SIGNALS

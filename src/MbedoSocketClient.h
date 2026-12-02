@@ -44,12 +44,17 @@ public:
   inline void flush();
   inline Client* stream();
 
+#if defined(ESP8266)
+  inline void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes);
+#endif
+
 private:
 #if defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
   WiFiSSLClient _tls;
 #elif defined(ESP8266)
   BearSSL::WiFiClientSecure _tls;
   BearSSL::X509List* _cert;
+  BearSSL::Session _tlsSession;
   const char* _lastRootCa;
 #else
   WiFiClientSecure _tls;
@@ -100,6 +105,7 @@ inline bool MbedoSocketClient::connect(
     (void)rootCa;
     (void)allowInsecure;
 #elif defined(ESP8266)
+    _tls.setSession(&_tlsSession);
     if (allowInsecure || !rootCa || strlen(rootCa) == 0) {
       _tls.setInsecure();
       _lastRootCa = nullptr;
@@ -210,3 +216,11 @@ inline void MbedoSocketClient::flush() {
   Client* c = stream();
   if (c) c->flush();
 }
+
+#if defined(ESP8266)
+inline void MbedoSocketClient::setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) {
+  if (rxBytes >= 512 && txBytes >= 512) {
+    _tls.setBufferSizes(rxBytes, txBytes);
+  }
+}
+#endif

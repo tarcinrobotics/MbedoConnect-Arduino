@@ -48,6 +48,12 @@ public:
   inline void setAllowInsecure(bool allowInsecure);
   inline bool isBrokerConnected();
 
+#if defined(ESP8266)
+  inline void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) {
+    _socket.setTlsBufferSizes(rxBytes, txBytes);
+  }
+#endif
+
 private:
   String _brokerHost;
   uint16_t _port;
@@ -524,13 +530,12 @@ inline bool MbedoMqttTransport::readNextPacket(uint8_t& outPacketType, uint16_t&
     uint32_t msgLen = remLen - consumed;
     String msg;
     msg.reserve(static_cast<unsigned int>(msgLen));
-    uint8_t buf[128];
+    uint8_t buf[129];
     while (msgLen > 0) {
-      size_t chunk = msgLen > sizeof(buf) ? sizeof(buf) : static_cast<size_t>(msgLen);
+      size_t chunk = msgLen > (sizeof(buf) - 1) ? (sizeof(buf) - 1) : static_cast<size_t>(msgLen);
       if (!_socket.readExact(buf, chunk, _timeoutMs)) return false;
-      for (size_t i = 0; i < chunk; i++) {
-        msg += static_cast<char>(buf[i]);
-      }
+      buf[chunk] = '\0';
+      msg += reinterpret_cast<const char*>(buf);
       msgLen -= chunk;
     }
 
