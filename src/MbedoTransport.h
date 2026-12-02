@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include "MbedoBoard.h"
 
 /**
  * Connection parameters passed by MbedoConnect to any northbound IMbedoTransport.
@@ -13,6 +14,9 @@ struct MbedoTransportConfig {
   const char* rootCa;
   uint16_t timeoutMs;
   bool keepAlive;
+  Client* customClient;
+  bool customClientIsTls;
+  MbedoLinkReadyCallback linkReady;
 };
 
 /**

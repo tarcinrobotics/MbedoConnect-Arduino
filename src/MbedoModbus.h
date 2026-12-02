@@ -1,18 +1,9 @@
 #pragma once
 
 #include <Arduino.h>
+#include "MbedoBoard.h"
 #include "MbedoConnect.h"
 #include "MbedoAdapter.h"
-
-#if defined(ESP32)
-  #include <WiFi.h>
-#elif defined(ESP8266)
-  #include <ESP8266WiFi.h>
-#elif defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
-  #include <WiFiS3.h>
-#else
-  #include <WiFi.h>
-#endif
 
 enum MbedoModbusDataType : uint8_t {
   MBEDO_MB_BOOL = 0,
@@ -190,7 +181,7 @@ private:
 };
 
 /**
- * Header-only Modbus TCP (MBAP over WiFiClient, port 502) client adapter.
+ * Header-only Modbus TCP (MBAP over Arduino Client / WiFiClient / EthernetClient, port 502) adapter.
  */
 class MbedoModbusTCP : public MbedoModbusBase {
 public:
@@ -200,6 +191,7 @@ public:
   const char* name() const override { return "modbus-tcp"; }
   inline bool begin(MbedoConnect& client) override;
   inline void setEndpoint(const char* host, uint16_t port = 502);
+  inline void setClient(Client& tcpClient);
   inline void disconnect();
 
 protected:
@@ -216,8 +208,12 @@ private:
   String _host;
   uint16_t _port;
   uint16_t _transactionId;
+  Client* _customTcp;
+#if MBEDO_HAS_WIFI
   WiFiClient _tcp;
+#endif
 
+  inline Client* activeClient();
   inline bool ensureConnected();
   inline bool readExact(uint8_t* dst, size_t len);
 };
@@ -764,12 +760,12 @@ inline bool MbedoModbusRTU::transactPdu(
 }
 
 inline MbedoModbusTCP::MbedoModbusTCP(const char* host, uint16_t port)
-  : _host(host ? host : ""), _port(port), _transactionId(1) {
+  : _host(host ? host : ""), _port(port), _transactionId(1), _customTcp(nullptr) {
   _timeoutMs = 1000;
 }
 
 inline MbedoModbusTCP::MbedoModbusTCP(IPAddress ip, uint16_t port)
-  : _host(ip.toString()), _port(port), _transactionId(1) {
+  : _host(ip.toString()), _port(port), _transactionId(1), _customTcp(nullptr) {
   _timeoutMs = 1000;
 }
 
@@ -783,32 +779,52 @@ inline void MbedoModbusTCP::setEndpoint(const char* host, uint16_t port) {
   disconnect();
 }
 
+inline void MbedoModbusTCP::setClient(Client& tcpClient) {
+  _customTcp = &tcpClient;
+}
+
+inline Client* MbedoModbusTCP::activeClient() {
+  if (_customTcp) return _customTcp;
+#if MBEDO_HAS_WIFI
+  return &_tcp;
+#else
+  return nullptr;
+#endif
+}
+
 inline void MbedoModbusTCP::disconnect() {
-  _tcp.stop();
+  Client* c = activeClient();
+  if (c) c->stop();
 }
 
 inline bool MbedoModbusTCP::ensureConnected() {
   if (_host.length() == 0) return false;
-  if (_tcp.connected()) return true;
-  if (WiFi.status() != WL_CONNECTED) return false;
+  Client* c = activeClient();
+  if (!c) return false;
+  if (c->connected()) return true;
+  if (!_customTcp && !mbedoCheckDefaultLinkReady()) {
+    return false;
+  }
 
-  _tcp.setTimeout(_timeoutMs);
-  return _tcp.connect(_host.c_str(), _port);
+  c->setTimeout(_timeoutMs);
+  return c->connect(_host.c_str(), _port);
 }
 
 inline bool MbedoModbusTCP::readExact(uint8_t* dst, size_t len) {
+  Client* c = activeClient();
+  if (!c) return false;
   size_t got = 0;
   unsigned long start = millis();
   while (got < len && millis() - start < _timeoutMs) {
-    int avail = _tcp.available();
+    int avail = c->available();
     if (avail > 0) {
-      int n = _tcp.read(dst + got, len - got);
+      int n = c->read(dst + got, len - got);
       if (n > 0) {
         got += static_cast<size_t>(n);
         continue;
       }
     }
-    if (!_tcp.connected()) break;
+    if (!c->connected()) break;
     delay(1);
   }
   return got == len;
@@ -824,14 +840,16 @@ inline bool MbedoModbusTCP::transactPdu(
 ) {
   outRespLen = 0;
   if (!reqPdu || reqLen == 0 || reqLen > 253) return false;
+  Client* c = activeClient();
+  if (!c) return false;
 
   for (uint8_t attempt = 0; attempt < 2; attempt++) {
     if (!ensureConnected()) {
       return false;
     }
 
-    while (_tcp.available()) {
-      _tcp.read();
+    while (c->available()) {
+      c->read();
     }
 
     uint16_t txId = _transactionId++;
@@ -843,7 +861,7 @@ inline bool MbedoModbusTCP::transactPdu(
     memcpy(&frame[7], reqPdu, reqLen);
 
     size_t totalLen = 7 + reqLen;
-    if (_tcp.write(frame, totalLen) != totalLen) {
+    if (c->write(frame, totalLen) != totalLen) {
       disconnect();
       continue;
     }

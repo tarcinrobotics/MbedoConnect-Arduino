@@ -46,6 +46,9 @@ MbedoConnect::MbedoConnect()
     _ackUrl(MBEDO_DEFAULT_ACK_URL),
     _nvsNamespace(MBEDO_DEFAULT_NVS_NAMESPACE),
     _rootCa(MBEDO_ROOT_CA_PEM),
+    _customClient(nullptr),
+    _customClientIsTls(false),
+    _linkCheck(nullptr),
     _httpTimeoutMs(5000),
     _wifiRetryIntervalMs(10000),
     _lastWiFiRetryMs(0),
@@ -108,7 +111,25 @@ void MbedoConnect::configureTransport() {
   cfg.rootCa = _rootCa;
   cfg.timeoutMs = _httpTimeoutMs;
   cfg.keepAlive = _keepAlive;
+  cfg.customClient = _customClient;
+  cfg.customClientIsTls = _customClientIsTls;
+  cfg.linkReady = _linkCheck;
   _transport->begin(cfg);
+}
+
+void MbedoConnect::setClient(Client* client, bool isTls) {
+  _customClient = client;
+  _customClientIsTls = isTls;
+  if (_credentialsReady) {
+    configureTransport();
+  }
+}
+
+void MbedoConnect::setLinkCheck(MbedoLinkReadyCallback callback) {
+  _linkCheck = callback;
+  if (_credentialsReady) {
+    configureTransport();
+  }
 }
 
 void MbedoConnect::setTransport(IMbedoTransport* transport) {
@@ -192,7 +213,7 @@ const String& MbedoConnect::getLastRequestId() const {
 
 bool MbedoConnect::sendAck(const char* requestId, bool ok, const char* message) {
   if (!requestId || strlen(requestId) == 0) return false;
-  if (!_credentialsReady || WiFi.status() != WL_CONNECTED || !_transport || !_transport->isReady()) {
+  if (!_credentialsReady || !isConnected() || !_transport || !_transport->isReady()) {
     return false;
   }
 
@@ -241,11 +262,37 @@ void MbedoConnect::setPollInterval(unsigned long intervalMs) {
 }
 
 bool MbedoConnect::isConnected() const {
-  return WiFi.status() == WL_CONNECTED;
+  if (_linkCheck) return _linkCheck();
+  if (_customClient) return true;
+  if (_transport && strcmp(_transport->name(), "serial") == 0) return true;
+  return mbedoCheckDefaultLinkReady();
 }
 
 const String& MbedoConnect::getClientId() const {
   return _clientId;
+}
+
+bool MbedoConnect::beginNoWiFi(
+  const char* clientId,
+  const char* clientSecret,
+  const char* serverUrl
+) {
+  _clientId = clientId ? clientId : "";
+  _clientSecret = (clientSecret && strlen(clientSecret) > 0) ? clientSecret : "serial";
+  _wifiSsid = "";
+  _wifiPassword = "";
+  if (serverUrl && strlen(serverUrl) > 0) {
+    _serverUrl = serverUrl;
+    deriveCommandsUrl();
+  }
+
+  _credentialsReady = (_clientId.length() > 0 && _clientSecret.length() > 0);
+  if (_credentialsReady) {
+    configureTransport();
+  } else {
+    Serial.println(F("[MbedoConnect] Warning: missing device clientId."));
+  }
+  return _credentialsReady;
 }
 
 bool MbedoConnect::begin(
@@ -255,6 +302,11 @@ bool MbedoConnect::begin(
   const char* wifiPassword,
   const char* serverUrl
 ) {
+#if !MBEDO_HAS_WIFI
+  (void)wifiSsid;
+  (void)wifiPassword;
+  return beginNoWiFi(clientId, clientSecret, serverUrl);
+#else
   _clientId = clientId ? clientId : "";
   _clientSecret = clientSecret ? clientSecret : "";
   _wifiSsid = wifiSsid ? wifiSsid : "";
@@ -264,14 +316,18 @@ bool MbedoConnect::begin(
     deriveCommandsUrl();
   }
 
-  _credentialsReady = (_clientId.length() > 0 && _clientSecret.length() > 0 && _wifiSsid.length() > 0);
+  _credentialsReady = (_clientId.length() > 0 && _clientSecret.length() > 0 &&
+                       (_customClient != nullptr || _wifiSsid.length() > 0));
   if (_credentialsReady) {
     configureTransport();
-    connectWiFi();
+    if (!_customClient && _wifiSsid.length() > 0) {
+      connectWiFi();
+    }
   } else {
     Serial.println(F("[MbedoConnect] Warning: missing credentials."));
   }
   return _credentialsReady;
+#endif
 }
 
 #if defined(ESP32)
@@ -346,15 +402,36 @@ void MbedoConnect::clearCredentials() {
 }
 #endif
 
-void MbedoConnect::connectWiFi() {
-  if (_wifiSsid.length() == 0) return;
+#if MBEDO_HAS_BEARSSL
+static void mbedoKickNtpSync() {
+#if MBEDO_WIFI_IS_RP2040
+  NTP.begin("pool.ntp.org", "time.google.com");
+#else
+  configTime(0, 0, "pool.ntp.org", "time.google.com", "time.nist.gov");
+#endif
+}
+#endif
 
-#if defined(ESP32) || defined(ESP8266)
+void MbedoConnect::connectWiFi() {
+#if MBEDO_HAS_WIFI
+  if (_wifiSsid.length() == 0 || _customClient != nullptr) return;
+
+#if defined(WL_NO_MODULE)
+  if (WiFi.status() == WL_NO_MODULE) {
+    Serial.println(F("[MbedoConnect] Wi-Fi module not detected (WL_NO_MODULE)."));
+    _lastWiFiRetryMs = millis();
+    return;
+  }
+#endif
+
+#if MBEDO_WIFI_IS_ESP32 || MBEDO_WIFI_IS_ESP8266
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
+#elif MBEDO_WIFI_IS_RP2040
+  WiFi.mode(WIFI_STA);
 #endif
-#if defined(ESP8266)
+#if MBEDO_WIFI_IS_ESP8266
   if (WiFi.status() != WL_CONNECTED) {
     WiFi.disconnect(false);
     delay(50);
@@ -376,11 +453,11 @@ void MbedoConnect::connectWiFi() {
     Serial.print(WiFi.localIP());
     Serial.print(F(") -> "));
     Serial.println(_clientId);
-#if defined(ESP8266)
+#if MBEDO_HAS_BEARSSL
     // BearSSL X.509 certificate verification requires valid system epoch time (Nov 2023+)
     if (time(nullptr) < 1700000000L) {
       Serial.print(F("[MbedoConnect] Syncing NTP clock"));
-      configTime(0, 0, "pool.ntp.org", "time.google.com", "time.nist.gov");
+      mbedoKickNtpSync();
       unsigned long ntpWait = millis();
       while (time(nullptr) < 1700000000L && millis() - ntpWait < 8000) {
         delay(150);
@@ -398,6 +475,7 @@ void MbedoConnect::connectWiFi() {
     Serial.print(static_cast<int>(WiFi.status()));
     Serial.println(F("); will retry cleanly in run()."));
   }
+#endif
 }
 
 void MbedoConnect::processSerialProvisioning() {
@@ -450,23 +528,26 @@ void MbedoConnect::run() {
   processSerialProvisioning();
 
   unsigned long now = millis();
-  if (_credentialsReady && WiFi.status() != WL_CONNECTED && now - _lastWiFiRetryMs >= _wifiRetryIntervalMs) {
+#if MBEDO_HAS_WIFI
+  if (_credentialsReady && !_customClient && _wifiSsid.length() > 0 &&
+      WiFi.status() != WL_CONNECTED && now - _lastWiFiRetryMs >= _wifiRetryIntervalMs) {
     _lastWiFiRetryMs = now;
     Serial.println(F("[MbedoConnect] Reconnecting WiFi..."));
-#if defined(ESP32)
+#if MBEDO_WIFI_IS_ESP32
     WiFi.reconnect();
 #else
     WiFi.begin(_wifiSsid.c_str(), _wifiPassword.c_str());
 #endif
   }
+#endif
 
-  if (_credentialsReady && WiFi.status() == WL_CONNECTED && _transport) {
-#if defined(ESP8266)
-    if (time(nullptr) < 1700000000L) {
+  if (_credentialsReady && isConnected() && _transport) {
+#if MBEDO_HAS_BEARSSL
+    if (!_customClient && time(nullptr) < 1700000000L) {
       static unsigned long lastNtpKickMs = 0;
       if (lastNtpKickMs == 0 || now - lastNtpKickMs >= 15000UL) {
         lastNtpKickMs = now;
-        configTime(0, 0, "pool.ntp.org", "time.google.com", "time.nist.gov");
+        mbedoKickNtpSync();
       }
     }
 #endif
@@ -483,7 +564,7 @@ void MbedoConnect::run() {
     }
   }
 
-  if (_pollIntervalMs > 0 && _credentialsReady && WiFi.status() == WL_CONNECTED && now - _lastPollMs >= _pollIntervalMs) {
+  if (_pollIntervalMs > 0 && _credentialsReady && isConnected() && now - _lastPollMs >= _pollIntervalMs) {
     _lastPollMs = now;
     pollCommands();
   }
@@ -611,7 +692,7 @@ void MbedoConnect::parseAndDispatchResponse(const String& responseBody) {
 #if ARDUINOJSON_VERSION_MAJOR >= 7
   JsonDocument respDoc;
 #else
-  StaticJsonDocument<1024> respDoc;
+  StaticJsonDocument<MBEDO_JSON_DOC_SIZE> respDoc;
 #endif
   if (deserializeJson(respDoc, responseBody)) {
     return;
@@ -651,7 +732,7 @@ void MbedoConnect::enqueueOffline(const String& payload) {
 
 void MbedoConnect::flushOfflineBuffer() {
   if (!_offlineBufferEnabled || !_offlineQueue || _offlineCount == 0) return;
-  if (!_credentialsReady || WiFi.status() != WL_CONNECTED || !_transport || !_transport->isReady()) {
+  if (!_credentialsReady || !isConnected() || !_transport || !_transport->isReady()) {
     return;
   }
 
@@ -683,8 +764,12 @@ bool MbedoConnect::send() {
     }
   }
 
-  bool online = (WiFi.status() == WL_CONNECTED && _transport && _transport->isReady());
-  _telemetryDoc["rssi"] = online ? WiFi.RSSI() : 0;
+  bool online = (isConnected() && _transport && _transport->isReady());
+#if MBEDO_HAS_WIFI
+  _telemetryDoc["rssi"] = (online && !_customClient && strcmp(_transport->name(), "serial") != 0) ? WiFi.RSSI() : 0;
+#else
+  _telemetryDoc["rssi"] = 0;
+#endif
   _telemetryDoc["uptime"] = millis() / 1000;
 
   if (online) {
@@ -723,7 +808,7 @@ bool MbedoConnect::send() {
 }
 
 bool MbedoConnect::pollCommands() {
-  if (!_credentialsReady || WiFi.status() != WL_CONNECTED || !_transport || !_transport->isReady()) {
+  if (!_credentialsReady || !isConnected() || !_transport || !_transport->isReady()) {
     return false;
   }
 

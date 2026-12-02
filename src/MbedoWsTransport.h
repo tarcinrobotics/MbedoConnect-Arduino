@@ -133,7 +133,7 @@ public:
   inline void setWrapTelemetry(bool wrapTelemetry);
   inline bool isSocketConnected();
 
-#if defined(ESP8266)
+#if MBEDO_HAS_BEARSSL
   inline void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) {
     _socket.setTlsBufferSizes(rxBytes, txBytes);
   }
@@ -249,6 +249,8 @@ inline bool MbedoWsTransport::begin(const MbedoTransportConfig& config) {
   _clientSecret = config.clientSecret ? config.clientSecret : "";
   _rootCa = config.rootCa;
   _timeoutMs = config.timeoutMs >= 500 ? config.timeoutMs : 500;
+  _socket.setCustomClient(config.customClient, config.customClientIsTls);
+  _socket.setLinkReadyCallback(config.linkReady);
   _configured = (_clientId.length() > 0 && _clientSecret.length() > 0 && parseUrl());
   return _configured;
 }
@@ -262,7 +264,7 @@ inline void MbedoWsTransport::end() {
 }
 
 inline bool MbedoWsTransport::isReady() const {
-  return _configured && WiFi.status() == WL_CONNECTED;
+  return _configured && _socket.isLinkReady();
 }
 
 inline void MbedoWsTransport::enqueueMessage(const String& msg) {
@@ -288,7 +290,7 @@ inline bool MbedoWsTransport::connectHandshake() {
   if (!isReady()) return false;
   _lastConnectAttemptMs = millis();
 
-#if defined(ESP8266)
+#if MBEDO_HAS_BEARSSL
   if (_useTls && !_allowInsecure && time(nullptr) < 1700000000L) {
     Serial.println(F("[MbedoWs] Waiting for NTP clock sync before TLS handshake..."));
     return false;

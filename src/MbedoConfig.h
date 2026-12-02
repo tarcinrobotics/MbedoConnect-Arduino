@@ -5,8 +5,18 @@
  * Define MBEDO_LOW_MEMORY (or specific overrides) before #include <MbedoConnect.h>
  * to tune static RAM usage on constrained boards.
  */
-#if !defined(MBEDO_LOW_MEMORY) && (defined(ESP8266) || defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS))
+#if !defined(MBEDO_LOW_MEMORY) && (defined(ESP8266) || defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS) || defined(ARDUINO_ARCH_AVR) || defined(ARDUINO_ARCH_SAMD))
   #define MBEDO_LOW_MEMORY 1
+#endif
+
+#ifndef MBEDO_JSON_DOC_SIZE
+  #if defined(ARDUINO_ARCH_AVR)
+    #define MBEDO_JSON_DOC_SIZE 256
+  #elif defined(MBEDO_LOW_MEMORY)
+    #define MBEDO_JSON_DOC_SIZE 512
+  #else
+    #define MBEDO_JSON_DOC_SIZE 1024
+  #endif
 #endif
 
 #ifndef MBEDO_DEFAULT_SERVER_URL
@@ -26,7 +36,9 @@
 #endif
 
 #ifndef MBEDO_PUSH_QUEUE_SIZE
-  #ifdef MBEDO_LOW_MEMORY
+  #if defined(ARDUINO_ARCH_AVR)
+    #define MBEDO_PUSH_QUEUE_SIZE 2
+  #elif defined(MBEDO_LOW_MEMORY)
     #define MBEDO_PUSH_QUEUE_SIZE 3
   #else
     #define MBEDO_PUSH_QUEUE_SIZE 4
@@ -34,7 +46,9 @@
 #endif
 
 #ifndef MBEDO_OFFLINE_QUEUE_SIZE
-  #ifdef MBEDO_LOW_MEMORY
+  #if defined(ARDUINO_ARCH_AVR)
+    #define MBEDO_OFFLINE_QUEUE_SIZE 2
+  #elif defined(MBEDO_LOW_MEMORY)
     #define MBEDO_OFFLINE_QUEUE_SIZE 4
   #else
     #define MBEDO_OFFLINE_QUEUE_SIZE 8
@@ -42,7 +56,9 @@
 #endif
 
 #ifndef MBEDO_MAX_COMMAND_HANDLERS
-  #ifdef MBEDO_LOW_MEMORY
+  #if defined(ARDUINO_ARCH_AVR)
+    #define MBEDO_MAX_COMMAND_HANDLERS 6
+  #elif defined(MBEDO_LOW_MEMORY)
     #define MBEDO_MAX_COMMAND_HANDLERS 8
   #else
     #define MBEDO_MAX_COMMAND_HANDLERS 16

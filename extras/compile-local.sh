@@ -86,9 +86,44 @@ if [[ "$BOARD" == "all" || "$BOARD" == "r4" ]] && echo "$CORES_JSON" | grep -q "
       "examples/05_Modbus_TCP_Bridge" \
       "examples/06_WebSocket_Realtime_Control" \
       "examples/07_MQTT_Telemetry_And_LWT" \
-      "examples/09_CAN_Bus_Telemetry_Bridge"
+      "examples/09_CAN_Bus_Telemetry_Bridge" \
+      "examples/12_USB_Serial_Bridge"
+    compiled=$((compiled + 8))
+  fi
+fi
+
+if [[ "$BOARD" == "all" || "$BOARD" == "avr" ]] && echo "$CORES_JSON" | grep -q "arduino:avr"; then
+  compile_target "avr" "arduino:avr:mega" "examples/12_USB_Serial_Bridge"
+  compiled=$((compiled + 1))
+fi
+
+if [[ "$BOARD" == "all" || "$BOARD" == "rp2040" ]] && echo "$CORES_JSON" | grep -q "rp2040:rp2040"; then
+  if [[ "$SUITE" == "smoke" ]]; then
+    compile_target "rp2040" "rp2040:rp2040:rpipicow" \
+      "examples/01_QuickStart_HTTPS" \
+      "extras/smoke/MbedoSmokeTest"
+    compiled=$((compiled + 2))
+  else
+    compile_target "rp2040" "rp2040:rp2040:rpipicow" \
+      "examples/01_QuickStart_HTTPS" \
+      "examples/03_Spaces_Appliance_Control" \
+      "examples/04_Modbus_RTU_Gateway" \
+      "examples/05_Modbus_TCP_Bridge" \
+      "examples/06_WebSocket_Realtime_Control" \
+      "examples/07_MQTT_Telemetry_And_LWT" \
+      "examples/12_USB_Serial_Bridge"
     compiled=$((compiled + 7))
   fi
+fi
+
+if [[ "$BOARD" == "all" || "$BOARD" == "samd" ]] && echo "$CORES_JSON" | grep -q "arduino:samd"; then
+  compile_target "samd" "arduino:samd:nano_33_iot" "examples/12_USB_Serial_Bridge"
+  compiled=$((compiled + 1))
+fi
+
+if [[ "$BOARD" == "all" || "$BOARD" == "stm32" ]] && echo "$CORES_JSON" | grep -q "STMicroelectronics:stm32"; then
+  compile_target "stm32" "STMicroelectronics:stm32:GenF4:pnum=BLACKPILL_F411CE" "examples/12_USB_Serial_Bridge"
+  compiled=$((compiled + 1))
 fi
 
 echo "Local verification summary: $compiled compiled."

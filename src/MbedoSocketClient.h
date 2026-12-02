@@ -1,28 +1,22 @@
 #pragma once
 
 #include <Arduino.h>
-
-#if defined(ESP32)
-  #include <WiFi.h>
-  #include <WiFiClientSecure.h>
-#elif defined(ESP8266)
-  #include <ESP8266WiFi.h>
-  #include <WiFiClientSecure.h>
-#elif defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
-  #include <WiFiS3.h>
-#else
-  #include <WiFi.h>
-  #include <WiFiClientSecure.h>
-#endif
+#include "MbedoBoard.h"
 
 /**
  * Header-only cross-board TCP / TLS Client wrapper shared by WebSocket and MQTT transports.
- * Supports ESP32 (WiFiClientSecure), ESP8266 (BearSSL), and Arduino UNO R4 WiFi (WiFiSSLClient).
+ * Supports:
+ *   - Native board Wi-Fi/TLS (ESP32, ESP8266 BearSSL, Pico W BearSSL, UNO R4 WiFi, WiFiNINA,
+ *     Arduino GIGA/Portenta, VEGA ARIES IoT v2.0, ESP-AT)
+ *   - Any user-injected Arduino Client* (EthernetClient W5100/W5500, TinyGsmClient, STM32 Ethernet)
  */
 class MbedoSocketClient {
 public:
   inline MbedoSocketClient();
   inline ~MbedoSocketClient();
+
+  inline void setCustomClient(Client* client, bool isTls = false);
+  inline void setLinkReadyCallback(MbedoLinkReadyCallback cb);
 
   inline bool connect(
     const char* host,
@@ -43,47 +37,83 @@ public:
   inline bool writeAll(const uint8_t* data, size_t len);
   inline void flush();
   inline Client* stream();
+  inline bool isLinkReady() const;
 
-#if defined(ESP8266)
+#if MBEDO_HAS_BEARSSL
   inline void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes);
 #endif
 
 private:
-#if defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
-  WiFiSSLClient _tls;
-#elif defined(ESP8266)
+#if MBEDO_HAS_BEARSSL
   BearSSL::WiFiClientSecure _tls;
   BearSSL::X509List* _cert;
   BearSSL::Session _tlsSession;
   const char* _lastRootCa;
-#else
+#elif MBEDO_WIFI_IS_ESP32
   WiFiClientSecure _tls;
   const char* _lastRootCa;
+#elif MBEDO_WIFI_IS_WIFIS3 || MBEDO_WIFI_IS_NINA || MBEDO_WIFI_IS_VEGA_NINA || MBEDO_WIFI_IS_MBED
+  WiFiSSLClient _tls;
 #endif
+#if MBEDO_HAS_WIFI
   WiFiClient _plain;
+#endif
+  Client* _customClient;
+  bool _customClientIsTls;
   bool _useTls;
+  MbedoLinkReadyCallback _linkReady;
 };
 
 inline MbedoSocketClient::MbedoSocketClient()
   :
-#if defined(ESP8266)
+#if MBEDO_HAS_BEARSSL
     _cert(nullptr),
     _lastRootCa(nullptr),
-#elif !(defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS))
+#elif MBEDO_WIFI_IS_ESP32
     _lastRootCa(nullptr),
 #endif
-    _useTls(false) {}
+    _customClient(nullptr),
+    _customClientIsTls(false),
+    _useTls(false),
+    _linkReady(nullptr) {}
 
 inline MbedoSocketClient::~MbedoSocketClient() {
   stop();
-#if defined(ESP8266)
+#if MBEDO_HAS_BEARSSL
   delete _cert;
   _cert = nullptr;
 #endif
 }
 
+inline void MbedoSocketClient::setCustomClient(Client* client, bool isTls) {
+  if (_customClient != client) {
+    stop();
+  }
+  _customClient = client;
+  _customClientIsTls = isTls;
+}
+
+inline void MbedoSocketClient::setLinkReadyCallback(MbedoLinkReadyCallback cb) {
+  _linkReady = cb;
+}
+
+inline bool MbedoSocketClient::isLinkReady() const {
+  if (_linkReady) return _linkReady();
+  if (_customClient) return true;
+  return mbedoCheckDefaultLinkReady();
+}
+
 inline Client* MbedoSocketClient::stream() {
+  if (_customClient) return _customClient;
+#if MBEDO_HAS_WIFI
+  #if MBEDO_HAS_SSL_CLIENT
   return _useTls ? static_cast<Client*>(&_tls) : static_cast<Client*>(&_plain);
+  #else
+  return static_cast<Client*>(&_plain);
+  #endif
+#else
+  return nullptr;
+#endif
 }
 
 inline bool MbedoSocketClient::connect(
@@ -96,20 +126,41 @@ inline bool MbedoSocketClient::connect(
 ) {
   stop();
   _useTls = useTls;
-  if (!host || strlen(host) == 0 || WiFi.status() != WL_CONNECTED) {
+  if (!host || strlen(host) == 0 || !isLinkReady()) {
     return false;
   }
 
+  if (_customClient) {
+    if (useTls && !_customClientIsTls) {
+      Serial.println(F("[MbedoSocket] Custom Client is non-TLS; pass isTls=true or use ws:///mqtt://."));
+      return false;
+    }
+    _customClient->setTimeout(timeoutMs >= 500 ? timeoutMs : 500);
+    return _customClient->connect(host, port);
+  }
+
+#if !MBEDO_HAS_WIFI
+  (void)port;
+  (void)rootCa;
+  (void)timeoutMs;
+  (void)allowInsecure;
+  Serial.println(F("[MbedoSocket] Non-WiFi board requires Mbedo.setClient(&ethClient)."));
+  return false;
+#else
   if (useTls) {
-#if defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
-    (void)rootCa;
-    (void)allowInsecure;
-#elif defined(ESP8266)
+#if !MBEDO_HAS_SSL_CLIENT
+    Serial.println(F("[MbedoSocket] Board Wi-Fi backend has no native TLS; use custom SSL Client or plain ws:///mqtt://."));
+    return false;
+#elif MBEDO_HAS_BEARSSL
     _tls.setSession(&_tlsSession);
     bool hasRootCa = (rootCa != nullptr) &&
+  #if MBEDO_WIFI_IS_ESP8266
       ((reinterpret_cast<uintptr_t>(rootCa) >= 0x40200000UL
           ? pgm_read_byte(rootCa)
           : *rootCa) != '\0');
+  #else
+      (strlen(rootCa) > 0);
+  #endif
     if (allowInsecure || !hasRootCa) {
       _tls.setInsecure();
       _lastRootCa = nullptr;
@@ -119,7 +170,7 @@ inline bool MbedoSocketClient::connect(
       _tls.setTrustAnchors(_cert);
       _lastRootCa = rootCa;
     }
-#else
+#elif MBEDO_WIFI_IS_ESP32
     if (allowInsecure || !rootCa || strlen(rootCa) == 0) {
       _tls.setInsecure();
       _lastRootCa = nullptr;
@@ -127,10 +178,14 @@ inline bool MbedoSocketClient::connect(
       _tls.setCACert(rootCa);
       _lastRootCa = rootCa;
     }
+#else
+    (void)rootCa;
+    (void)allowInsecure;
 #endif
   }
 
   Client* c = stream();
+  if (!c) return false;
   c->setTimeout(timeoutMs >= 500 ? timeoutMs : 500);
   if (c->connect(host, port)) {
     return true;
@@ -140,7 +195,7 @@ inline bool MbedoSocketClient::connect(
   Serial.print(host);
   Serial.print(':');
   Serial.println(port);
-#if defined(ESP8266)
+#if MBEDO_WIFI_IS_ESP8266
   if (useTls) {
     char errBuf[96] = {0};
     int errCode = _tls.getLastSSLError(errBuf, sizeof(errBuf));
@@ -158,11 +213,20 @@ inline bool MbedoSocketClient::connect(
   }
 #endif
   return false;
+#endif
 }
 
 inline void MbedoSocketClient::stop() {
+  if (_customClient) {
+    _customClient->stop();
+    return;
+  }
+#if MBEDO_HAS_WIFI
+  #if MBEDO_HAS_SSL_CLIENT
   _tls.stop();
+  #endif
   _plain.stop();
+#endif
 }
 
 inline bool MbedoSocketClient::connected() {
@@ -246,7 +310,7 @@ inline void MbedoSocketClient::flush() {
   if (c) c->flush();
 }
 
-#if defined(ESP8266)
+#if MBEDO_HAS_BEARSSL
 inline void MbedoSocketClient::setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) {
   if (rxBytes >= 512 && txBytes >= 512) {
     _tls.setBufferSizes(rxBytes, txBytes);

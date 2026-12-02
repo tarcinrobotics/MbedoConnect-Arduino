@@ -25,12 +25,19 @@ public:
   // Helper to evaluate boolean/string/integer actuator values ("ON", 1, true, "HIGH")
   static bool isOn(JsonVariantConst value);
 
-  // Connect using explicit credentials passed from sketch
+  // Connect using explicit Wi-Fi + device credentials passed from sketch
   bool begin(
     const char* clientId,
     const char* clientSecret,
     const char* wifiSsid,
     const char* wifiPassword,
+    const char* serverUrl = MBEDO_DEFAULT_SERVER_URL
+  );
+
+  // Connect without built-in Wi-Fi (Ethernet Shield W5500, STM32, AVR, Cellular, or USB-Serial bridge)
+  bool beginNoWiFi(
+    const char* clientId,
+    const char* clientSecret = "serial",
     const char* serverUrl = MBEDO_DEFAULT_SERVER_URL
   );
 
@@ -89,6 +96,10 @@ public:
   void setTransport(IMbedoTransport* transport);
   IMbedoTransport* getTransport() const;
 
+  // Inject an external Arduino Client (EthernetClient, TinyGsmClient, WiFiClient, etc.)
+  void setClient(Client* client, bool isTls = false);
+  void setLinkCheck(MbedoLinkReadyCallback callback);
+
   // Attach a southbound protocol adapter (e.g. Modbus RTU/TCP, ESP-NOW, CAN)
   bool addAdapter(IMbedoProtocolAdapter* adapter);
   void clearAdapters();
@@ -128,6 +139,9 @@ private:
   String _nvsNamespace;
   String _lastRequestId;
   const char* _rootCa;
+  Client* _customClient;
+  bool _customClientIsTls;
+  MbedoLinkReadyCallback _linkCheck;
 
   uint16_t _httpTimeoutMs;
   unsigned long _wifiRetryIntervalMs;
@@ -156,7 +170,7 @@ private:
 #if ARDUINOJSON_VERSION_MAJOR >= 7
   JsonDocument _telemetryDoc;
 #else
-  StaticJsonDocument<1024> _telemetryDoc;
+  StaticJsonDocument<MBEDO_JSON_DOC_SIZE> _telemetryDoc;
 #endif
 
   CommandBinding _handlers[MBEDO_MAX_COMMAND_HANDLERS];

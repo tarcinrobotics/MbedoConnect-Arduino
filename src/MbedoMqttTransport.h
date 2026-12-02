@@ -48,7 +48,7 @@ public:
   inline void setAllowInsecure(bool allowInsecure);
   inline bool isBrokerConnected();
 
-#if defined(ESP8266)
+#if MBEDO_HAS_BEARSSL
   inline void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) {
     _socket.setTlsBufferSizes(rxBytes, txBytes);
   }
@@ -196,6 +196,8 @@ inline bool MbedoMqttTransport::begin(const MbedoTransportConfig& config) {
   _clientSecret = config.clientSecret ? config.clientSecret : "";
   _rootCa = config.rootCa;
   _timeoutMs = config.timeoutMs >= 500 ? config.timeoutMs : 500;
+  _socket.setCustomClient(config.customClient, config.customClientIsTls);
+  _socket.setLinkReadyCallback(config.linkReady);
   resolveDefaults();
   _configured = (_brokerHost.length() > 0 && _clientId.length() > 0 && _telemetryTopic.length() > 0);
   return _configured;
@@ -211,7 +213,7 @@ inline void MbedoMqttTransport::end() {
 }
 
 inline bool MbedoMqttTransport::isReady() const {
-  return _configured && WiFi.status() == WL_CONNECTED;
+  return _configured && _socket.isLinkReady();
 }
 
 inline void MbedoMqttTransport::enqueueMessage(const String& msg) {

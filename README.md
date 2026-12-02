@@ -1,36 +1,42 @@
 # MbedoConnect Arduino Library
 
-Official lightweight C++ SDK for **Mbedo Connect** (`ESP32`, `ESP8266`, and `Arduino UNO R4 WiFi`).
+Official lightweight C++ SDK for **Mbedo Connect** (`ESP32`, `ESP8266`, `Arduino UNO R4 WiFi/Minima`, `Raspberry Pi Pico W`, `Nano 33 IoT / MKR WiFi 1010`, `VEGA ARIES IoT v2.0 / v3.0`, `STM32`, and `AVR Uno/Mega`).
 
 - Encapsulates ingestion endpoints (`https://connect.mbedo.in/api/v1/telemetry`), TLS Root CAs, auth headers, and `ArduinoJson` formatting with persistent **HTTP/TLS Keep-Alive** on ESP32 & ESP8266.
-- Supports **Zero-Secret ESP32 NVS Flash (`<Preferences.h>`)** provisioning via **WebSerial** (`MBEDO_PROVISION:{...}`).
-- Receives live **Spaces & 2.5D SCADA** toggles (`Mbedo.onCommand(...)`) over **HTTPS**, **WebSockets (`wss://`)**, or **MQTT / MQTTS (`3.1.1`)** via swappable `IMbedoTransport` backends.
+- Supports **Zero-Secret ESP32 NVS Flash (`<Preferences.h>`)** provisioning via **WebSerial** (`MBEDO_PROVISION:{...}`), plus **`MbedoSerialTransport`** for zero-Wi-Fi USB-C / UART JSON telemetry bridges.
+- Receives live **Spaces & 2.5D SCADA** toggles (`Mbedo.onCommand(...)`) over **HTTPS**, **WebSockets (`wss://`)**, **MQTT / MQTTS (`3.1.1`)**, or **USB Serial**, and accepts any Arduino **`Client*`** (`EthernetClient` W5100/W5500, GSM/LTE, WiFiEspAT) via `Mbedo.setClient(&client)`.
 - Built-in zero-dependency **Modbus RTU (RS-485)** and **Modbus TCP (Port 502)** adapters (`<MbedoModbus.h>`) bridge industrial PLCs, VFDs, and energy meters directly to Mbedo Connect.
 
 ---
 
 ## Supported Boards & Feature Matrix
 
-`MbedoConnect` targets three Arduino architectures (`esp32`, `esp8266`, `renesas_uno`):
+`MbedoConnect` compiles cleanly across Wi-Fi MCUs, wired W5100/W5500 Ethernet boards, VEGA ARIES boards, and non-Wi-Fi serial MCUs (`architectures=*`):
 
-| Board Family | Arduino Core / FQBN | PlatformIO Target | Notes |
+| Board Family | Arduino Core / FQBN | Transport Stack | Notes |
 | :--- | :--- | :--- | :--- |
-| **ESP32** (DevKit, S2, S3, C3, C6) | `esp32:esp32:esp32` | `espressif32` / `esp32dev` | Full feature set including NVS Preferences, TWAI CAN, ESP-NOW, OTA & Captive Portal |
-| **ESP8266** (NodeMCU v2/v3, D1 Mini) | `esp8266:esp8266:nodemcuv2` | `espressif8266` / `nodemcuv2` | BearSSL TLS + `MBEDO_LOW_MEMORY` auto-scaling |
-| **Arduino UNO R4 WiFi** | `arduino:renesas_uno:unor4wifi` | `renesas-ra` / `uno_r4_wifi` | `WiFiS3` / `WiFiSSLClient` + `Arduino_CAN` + `MBEDO_LOW_MEMORY` auto-scaling |
+| **ESP32** (DevKit, S2, S3, C3, C6, Nano ESP32) | `esp32:esp32:esp32` | `WiFiClientSecure` + `HTTPClient` | Full feature set including NVS Preferences, TWAI CAN, ESP-NOW, OTA & Captive Portal |
+| **ESP8266** (NodeMCU v2/v3, D1 Mini) | `esp8266:esp8266:nodemcuv2` | BearSSL + `ESP8266HTTPClient` | BearSSL TLS + `MBEDO_LOW_MEMORY` auto-scaling |
+| **Arduino UNO R4 WiFi / Minima** | `arduino:renesas_uno:unor4wifi` | `WiFiS3` / `WiFiSSLClient` / Serial | `Arduino_CAN` + `MBEDO_LOW_MEMORY`; Minima uses `MbedoSerialTransport` or W5500 `EthernetClient` |
+| **Raspberry Pi Pico W / Pico 2 W** | `rp2040:rp2040:rpipicow` | BearSSL + `HTTPClient` | Full HTTPS, WebSocket (`wss://`), MQTT/MQTTS, and Modbus support via `arduino-pico` |
+| **Nano 33 IoT / MKR WiFi 1010 / UNO WiFi Rev2** | `arduino:samd:nano_33_iot` | `WiFiNINA` + `WiFiSSLClient` | Hardware ECC608 TLS via `WiFiSSLClient` + `MBEDO_LOW_MEMORY` |
+| **Arduino GIGA R1 WiFi / Portenta H7** | `arduino:mbed_giga:giga` | `WiFi` + `WiFiSSLClient` | Dual-core STM32H7 Wi-Fi + TLS |
+| **VEGA ARIES IoT v2.0 / v3.0** | `vega:riscv` (`THEJAS32`) | `VEGA_WiFiNINA` / `WiFiEspAT` / W5500 / USB-C | Native onboard Wi-Fi (`v2.0`), ESP-AT / W5500 / USB Serial (`v3.0`) |
+| **STM32 & AVR (Uno / Mega 2560)** | `arduino:avr:mega`, `STMicroelectronics:stm32:*` | W5100/W5500 `EthernetClient` or USB Serial | Plug-in `Mbedo.setClient(&eth)` or `#define MBEDO_NO_WIFI 1` + `MbedoSerialTransport` |
 
-| Feature / Module | ESP32 | ESP8266 | UNO R4 WiFi |
-| :--- | :---: | :---: | :---: |
-| HTTPS Keep-Alive Telemetry & Commands (`MbedoConnect.h`) | Yes | Yes | Yes |
-| WebSocket `wss://` / `ws://` (`MbedoWsTransport.h`) | Yes | Yes | Yes |
-| MQTT 3.1.1 / MQTTS + LWT (`MbedoMqttTransport.h`) | Yes | Yes | Yes |
-| Modbus RTU & TCP (`MbedoModbus.h`) | Yes | Yes | Yes |
-| Offline Ring Buffer & Command ACK | Yes | Yes | Yes |
-| HTTPS OTA Updates (`MbedoOta.h`) | Yes | Yes | — |
-| SoftAP Captive Portal (`MbedoCaptivePortal.h`) | Yes | Yes | — |
-| ESP-NOW Mesh Gateway (`MbedoEspNow.h`) | Yes | Yes | — |
-| CAN / TWAI Bus Bridge (`MbedoCan.h`) | Yes | — | Yes |
-| NVS Flash & WebSerial Provisioning (`Preferences.h`) | Yes | — | — |
+| Feature / Module | ESP32 | ESP8266 | Pico W | R4 / Nano 33 IoT / ARIES | STM32 / AVR |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| HTTPS / HTTP Telemetry & Commands (`MbedoConnect.h`) | Yes | Yes | Yes | Yes | EthernetClient |
+| WebSocket `wss://` / `ws://` (`MbedoWsTransport.h`) | Yes | Yes | Yes | Yes | EthernetClient |
+| MQTT 3.1.1 / MQTTS + LWT (`MbedoMqttTransport.h`) | Yes | Yes | Yes | Yes | EthernetClient |
+| USB-C / UART WebSerial Bridge (`MbedoSerialTransport.h`) | Yes | Yes | Yes | Yes | Yes |
+| Modbus RTU & TCP (`MbedoModbus.h`) | Yes | Yes | Yes | Yes | Yes (Custom Client) |
+| Offline Ring Buffer & Command ACK | Yes | Yes | Yes | Yes | Scaled |
+| HTTPS OTA Updates (`MbedoOta.h`) | Yes | Yes | — | — | — |
+| SoftAP Captive Portal (`MbedoCaptivePortal.h`) | Yes | Yes | — | — | — |
+| ESP-NOW Mesh Gateway (`MbedoEspNow.h`) | Yes | Yes | — | — | — |
+| CAN / TWAI Bus Bridge (`MbedoCan.h`) | Yes | — | — | R4 | — |
+| NVS Flash & WebSerial Provisioning (`Preferences.h`) | Yes | — | — | — | — |
 
 ---
 
@@ -114,6 +120,23 @@ void setup() {
 - `08_EspNow_Mesh_Gateway` — ESP-NOW multi-node mesh gateway + offline ring buffer
 - `09_CAN_Bus_Telemetry_Bridge` — ESP32 TWAI & UNO R4 CAN bus telemetry/command bridge
 - `10_HTTPS_OTA_And_CaptivePortal` — SoftAP Wi-Fi captive portal + HTTPS OTA updates
+- `11_Ethernet_W5500_And_STM32` — Wired W5100/W5500 Ethernet via `Mbedo.setClient(&eth)` & `Mbedo.setLinkCheck(...)`
+- `12_USB_Serial_Bridge` — Zero-Wi-Fi USB-C / UART WebSerial bridge via `#define MBEDO_NO_WIFI 1` & `MbedoSerialTransport`
+
+### 4. Wired Ethernet, GSM, STM32 & USB Serial (Non-Wi-Fi Boards)
+```cpp
+#define MBEDO_NO_WIFI 1 // Omit Wi-Fi headers on Uno, Mega 2560, UNO R4 Minima, or STM32
+#include <MbedoConnect.h>
+#include <MbedoSerialTransport.h>
+
+MbedoSerialTransport usbBridge(Serial);
+
+void setup() {
+  Serial.begin(115200);
+  Mbedo.setTransport(&usbBridge);
+  Mbedo.beginNoWiFi("my_device_id");
+}
+```
 
 ---
 
@@ -122,14 +145,14 @@ void setup() {
 All sketch compilation verification runs locally using Arduino IDE's bundled `arduino-cli` (or `arduino-cli` in `PATH`) with persistent build caching and parallel per-board jobs, or via PlatformIO (`platformio.ini`):
 
 ```powershell
-# Fast smoke check (01_QuickStart_HTTPS + unified MbedoSmokeTest across all boards in parallel):
+# Fast smoke check across all installed board cores in parallel:
 powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1
 
-# Full regression compile across all 25 example/board combinations:
+# Full regression compile across all supported example/board combinations:
 powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -Suite full
 
-# Target a specific board or auto-install missing cores + ArduinoJson:
-powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -Board esp32
+# Target a specific board (esp32, esp8266, r4, avr, rp2040, samd, stm32) or auto-install missing cores:
+powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -Board avr
 powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -InstallMissing
 
 # Or compile with PlatformIO CLI (if installed):

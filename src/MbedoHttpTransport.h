@@ -1,26 +1,13 @@
 #pragma once
 
+#include "MbedoBoard.h"
 #include "MbedoTransport.h"
 
-#if defined(ESP32)
-  #include <WiFi.h>
-  #include <WiFiClientSecure.h>
-  #include <HTTPClient.h>
-#elif defined(ESP8266)
-  #include <ESP8266WiFi.h>
-  #include <WiFiClientSecure.h>
-  #include <ESP8266HTTPClient.h>
-#elif defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
-  #include <WiFiS3.h>
-#else
-  #include <WiFi.h>
-  #include <WiFiClientSecure.h>
-  #include <HTTPClient.h>
-#endif
-
 /**
- * Default HTTPS/HTTP northbound transport supporting persistent HTTP/1.1 Keep-Alive
- * on ESP32/ESP8266, BearSSL Session resumption on ESP8266, and chunked WiFiS3 reads on UNO R4 WiFi.
+ * Default HTTPS/HTTP northbound transport supporting:
+ *   - Native HTTP/1.1 Keep-Alive on ESP32, ESP8266 (BearSSL), and Raspberry Pi Pico W (BearSSL)
+ *   - Native WiFiSSLClient HTTP/1.0 on UNO R4 WiFi, Nano 33 IoT / MKR WiFi 1010, GIGA/Portenta, and VEGA ARIES IoT v2.0
+ *   - Injected Client* HTTP/1.0 for Ethernet (W5100/W5500), STM32, AVR, ESP-AT, and Cellular (TinyGSM)
  */
 class MbedoHttpTransport : public IMbedoTransport {
 public:
@@ -50,7 +37,7 @@ public:
     String& outResponseBody
   ) override;
 
-#if defined(ESP8266)
+#if MBEDO_HAS_BEARSSL
   void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes);
 #endif
 
@@ -64,8 +51,12 @@ private:
   bool _keepAlive;
   bool _configured;
 
-#if !(defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS))
-  #if defined(ESP8266)
+  Client* _customClient;
+  bool _customClientIsTls;
+  MbedoLinkReadyCallback _linkReady;
+
+#if MBEDO_HAS_NATIVE_HTTPCLIENT
+  #if MBEDO_HAS_BEARSSL
   BearSSL::WiFiClientSecure _tlsClient;
   BearSSL::X509List* _cert;
   BearSSL::Session _tlsSession;
@@ -78,6 +69,18 @@ private:
 
   void resetConnections();
 #endif
+
+  bool performViaClient(
+    Client* client,
+    const String& host,
+    uint16_t port,
+    const String& hostPort,
+    const String& path,
+    const char* method,
+    const String& requestBody,
+    int& outStatusCode,
+    String& outResponseBody
+  );
 
   bool performHttpRequest(
     const String& url,

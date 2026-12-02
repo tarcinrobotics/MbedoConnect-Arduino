@@ -20,7 +20,7 @@ param(
   [string]$Version = '',
   [ValidateSet('none', 'patch', 'minor', 'major')]
   [string]$Bump = 'none',
-  [ValidateSet('all', 'esp32', 'esp8266', 'r4')]
+  [ValidateSet('all', 'esp32', 'esp8266', 'r4', 'avr', 'rp2040', 'samd', 'stm32')]
   [string]$Board = 'all',
   [ValidateSet('smoke', 'full')]
   [string]$Suite = 'smoke',

@@ -15,7 +15,7 @@
   powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -InstallMissing
 #>
 param(
-  [ValidateSet('all', 'esp32', 'esp8266', 'r4')]
+  [ValidateSet('all', 'esp32', 'esp8266', 'r4', 'avr', 'rp2040', 'samd', 'stm32')]
   [string]$Board = 'all',
   [ValidateSet('smoke', 'full')]
   [string]$Suite = 'smoke',
@@ -100,7 +100,8 @@ $targets = @(
         'examples/07_MQTT_Telemetry_And_LWT',
         'examples/08_EspNow_Mesh_Gateway',
         'examples/09_CAN_Bus_Telemetry_Bridge',
-        'examples/10_HTTPS_OTA_And_CaptivePortal'
+        'examples/10_HTTPS_OTA_And_CaptivePortal',
+        'examples/12_USB_Serial_Bridge'
       )
     }
   },
@@ -118,7 +119,8 @@ $targets = @(
         'examples/06_WebSocket_Realtime_Control',
         'examples/07_MQTT_Telemetry_And_LWT',
         'examples/08_EspNow_Mesh_Gateway',
-        'examples/10_HTTPS_OTA_And_CaptivePortal'
+        'examples/10_HTTPS_OTA_And_CaptivePortal',
+        'examples/12_USB_Serial_Bridge'
       )
     }
   },
@@ -135,8 +137,63 @@ $targets = @(
         'examples/05_Modbus_TCP_Bridge',
         'examples/06_WebSocket_Realtime_Control',
         'examples/07_MQTT_Telemetry_And_LWT',
-        'examples/09_CAN_Bus_Telemetry_Bridge'
+        'examples/09_CAN_Bus_Telemetry_Bridge',
+        'examples/12_USB_Serial_Bridge'
       )
+    }
+  },
+  @{
+    Key      = 'avr'
+    Core     = 'arduino:avr'
+    Fqbn     = 'arduino:avr:mega'
+    BoardUrl = ''
+    Sketches = if ($installedLibs -contains 'Ethernet' -and $Suite -eq 'full') {
+      @('examples/12_USB_Serial_Bridge', 'examples/11_Ethernet_W5500_And_STM32')
+    } else {
+      @('examples/12_USB_Serial_Bridge')
+    }
+  },
+  @{
+    Key      = 'rp2040'
+    Core     = 'rp2040:rp2040'
+    Fqbn     = 'rp2040:rp2040:rpipicow'
+    BoardUrl = 'https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json'
+    Sketches = if ($Suite -eq 'smoke') { $smokeSketches } else {
+      @(
+        'examples/01_QuickStart_HTTPS',
+        'examples/03_Spaces_Appliance_Control',
+        'examples/04_Modbus_RTU_Gateway',
+        'examples/05_Modbus_TCP_Bridge',
+        'examples/06_WebSocket_Realtime_Control',
+        'examples/07_MQTT_Telemetry_And_LWT',
+        'examples/12_USB_Serial_Bridge'
+      )
+    }
+  },
+  @{
+    Key      = 'samd'
+    Core     = 'arduino:samd'
+    Fqbn     = 'arduino:samd:nano_33_iot'
+    BoardUrl = ''
+    Sketches = if ($Suite -eq 'smoke') { @('examples/12_USB_Serial_Bridge') } else {
+      @(
+        'examples/01_QuickStart_HTTPS',
+        'examples/03_Spaces_Appliance_Control',
+        'examples/06_WebSocket_Realtime_Control',
+        'examples/07_MQTT_Telemetry_And_LWT',
+        'examples/12_USB_Serial_Bridge'
+      )
+    }
+  },
+  @{
+    Key      = 'stm32'
+    Core     = 'STMicroelectronics:stm32'
+    Fqbn     = 'STMicroelectronics:stm32:GenF4:pnum=BLACKPILL_F411CE'
+    BoardUrl = 'https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json'
+    Sketches = if ($installedLibs -contains 'Ethernet' -and $Suite -eq 'full') {
+      @('examples/12_USB_Serial_Bridge', 'examples/11_Ethernet_W5500_And_STM32')
+    } else {
+      @('examples/12_USB_Serial_Bridge')
     }
   }
 )

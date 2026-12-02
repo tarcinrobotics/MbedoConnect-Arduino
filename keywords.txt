@@ -14,9 +14,11 @@ MbedoEspNowGateway	KEYWORD1
 MbedoCanAdapter	KEYWORD1
 MbedoOta	KEYWORD1
 MbedoCaptivePortal	KEYWORD1
+MbedoSerialTransport	KEYWORD1
 
 # Methods & Functions
 begin	KEYWORD2
+beginNoWiFi	KEYWORD2
 beginFromPreferences	KEYWORD2
 run	KEYWORD2
 set	KEYWORD2
@@ -36,6 +38,10 @@ setServerUrl	KEYWORD2
 setSendTimeout	KEYWORD2
 setTransport	KEYWORD2
 getTransport	KEYWORD2
+setClient	KEYWORD2
+setCustomClient	KEYWORD2
+setLinkCheck	KEYWORD2
+setPort	KEYWORD2
 addAdapter	KEYWORD2
 clearAdapters	KEYWORD2
 setKeepAlive	KEYWORD2
@@ -101,3 +107,4 @@ MBEDO_DEFAULT_COMMANDS_URL	LITERAL1
 MBEDO_DEFAULT_WS_URL	LITERAL1
 MBEDO_DEFAULT_ACK_URL	LITERAL1
 MBEDO_LOW_MEMORY	LITERAL1
+MBEDO_NO_WIFI	LITERAL1

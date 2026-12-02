@@ -4,9 +4,12 @@ MbedoHttpTransport::MbedoHttpTransport()
   : _rootCa(nullptr),
     _timeoutMs(5000),
     _keepAlive(true),
-    _configured(false)
-#if !(defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS))
-  #if defined(ESP8266)
+    _configured(false),
+    _customClient(nullptr),
+    _customClientIsTls(false),
+    _linkReady(nullptr)
+#if MBEDO_HAS_NATIVE_HTTPCLIENT
+  #if MBEDO_HAS_BEARSSL
     , _cert(nullptr)
   #endif
     , _tlsInitialized(false)
@@ -14,16 +17,16 @@ MbedoHttpTransport::MbedoHttpTransport()
 {}
 
 MbedoHttpTransport::~MbedoHttpTransport() {
-#if !(defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS))
+#if MBEDO_HAS_NATIVE_HTTPCLIENT
   resetConnections();
-  #if defined(ESP8266)
+  #if MBEDO_HAS_BEARSSL
   delete _cert;
   _cert = nullptr;
   #endif
 #endif
 }
 
-#if defined(ESP8266)
+#if MBEDO_HAS_BEARSSL
 void MbedoHttpTransport::setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) {
   if (rxBytes >= 512 && txBytes >= 512) {
     _tlsClient.setBufferSizes(rxBytes, txBytes);
@@ -42,12 +45,15 @@ bool MbedoHttpTransport::begin(const MbedoTransportConfig& config) {
   _rootCa = config.rootCa;
   _timeoutMs = config.timeoutMs >= 500 ? config.timeoutMs : 500;
   _keepAlive = config.keepAlive;
+  _customClient = config.customClient;
+  _customClientIsTls = config.customClientIsTls;
+  _linkReady = config.linkReady;
   _configured = (_clientId.length() > 0 && _clientSecret.length() > 0 && _serverUrl.length() > 0);
 
-#if !(defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS))
+#if MBEDO_HAS_NATIVE_HTTPCLIENT
   if (rootCaChanged) {
     _tlsInitialized = false;
-  #if defined(ESP8266)
+  #if MBEDO_HAS_BEARSSL
     delete _cert;
     _cert = nullptr;
   #endif
@@ -64,16 +70,22 @@ bool MbedoHttpTransport::begin(const MbedoTransportConfig& config) {
 }
 
 void MbedoHttpTransport::end() {
-#if !(defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS))
+  if (_customClient) {
+    _customClient->stop();
+  }
+#if MBEDO_HAS_NATIVE_HTTPCLIENT
   resetConnections();
 #endif
 }
 
 bool MbedoHttpTransport::isReady() const {
-  return _configured && WiFi.status() == WL_CONNECTED;
+  if (!_configured) return false;
+  if (_linkReady) return _linkReady();
+  if (_customClient) return true;
+  return mbedoCheckDefaultLinkReady();
 }
 
-#if !(defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS))
+#if MBEDO_HAS_NATIVE_HTTPCLIENT
 void MbedoHttpTransport::resetConnections() {
   _http.setReuse(false);
   _http.end();
@@ -106,43 +118,22 @@ bool MbedoHttpTransport::sendAck(
   return performHttpRequest(ackUrl, "POST", payload, outStatusCode, outResponseBody);
 }
 
-bool MbedoHttpTransport::performHttpRequest(
-  const String& url,
+bool MbedoHttpTransport::performViaClient(
+  Client* transport,
+  const String& host,
+  uint16_t port,
+  const String& hostPort,
+  const String& path,
   const char* method,
   const String& requestBody,
   int& outStatusCode,
   String& outResponseBody
 ) {
-  outStatusCode = 0;
-  outResponseBody = "";
-  if (!_configured || url.length() == 0) return false;
-
-  bool useHttps = url.startsWith("https://");
-
-#if defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
-  // Minimal HTTP/1.0 transport for Arduino UNO R4 WiFi (WiFiS3) with chunked RX reads
-  int schemeIdx = url.indexOf("://");
-  if (schemeIdx < 0) return false;
-  String rest = url.substring(schemeIdx + 3);
-  int slashIdx = rest.indexOf('/');
-  String hostPort = slashIdx >= 0 ? rest.substring(0, slashIdx) : rest;
-  String path = slashIdx >= 0 ? rest.substring(slashIdx) : "/";
-
-  String host = hostPort;
-  uint16_t port = useHttps ? 443 : 80;
-  int colonIdx = hostPort.indexOf(':');
-  if (colonIdx >= 0) {
-    host = hostPort.substring(0, colonIdx);
-    port = static_cast<uint16_t>(hostPort.substring(colonIdx + 1).toInt());
-  }
-
-  WiFiSSLClient sslClient;
-  WiFiClient plainClient;
-  Client* transport = useHttps ? static_cast<Client*>(&sslClient) : static_cast<Client*>(&plainClient);
+  if (!transport) return false;
   transport->setTimeout(_timeoutMs);
 
   if (!transport->connect(host.c_str(), port)) {
-    Serial.println(F("[MbedoConnect] Failed to open connection."));
+    Serial.println(F("[MbedoHttp] Failed to open connection."));
     return false;
   }
 
@@ -213,7 +204,75 @@ bool MbedoHttpTransport::performHttpRequest(
   }
   transport->stop();
   return outStatusCode > 0;
+}
+
+bool MbedoHttpTransport::performHttpRequest(
+  const String& url,
+  const char* method,
+  const String& requestBody,
+  int& outStatusCode,
+  String& outResponseBody
+) {
+  outStatusCode = 0;
+  outResponseBody = "";
+  if (!_configured || url.length() == 0) return false;
+
+  bool useHttps = url.startsWith("https://");
+
+  if (_customClient || !MBEDO_HAS_NATIVE_HTTPCLIENT) {
+    int schemeIdx = url.indexOf("://");
+    if (schemeIdx < 0) return false;
+    String rest = url.substring(schemeIdx + 3);
+    int slashIdx = rest.indexOf('/');
+    String hostPort = slashIdx >= 0 ? rest.substring(0, slashIdx) : rest;
+    String path = slashIdx >= 0 ? rest.substring(slashIdx) : "/";
+
+    String host = hostPort;
+    uint16_t port = useHttps ? 443 : 80;
+    int colonIdx = hostPort.indexOf(':');
+    if (colonIdx >= 0) {
+      host = hostPort.substring(0, colonIdx);
+      port = static_cast<uint16_t>(hostPort.substring(colonIdx + 1).toInt());
+    }
+
+    if (_customClient) {
+      if (useHttps && !_customClientIsTls) {
+        Serial.println(F("[MbedoHttp] Custom Client is plain TCP; configure http:// or pass isTls=true."));
+        return false;
+      }
+      return performViaClient(_customClient, host, port, hostPort, path, method, requestBody, outStatusCode, outResponseBody);
+    }
+
+#if !MBEDO_HAS_NATIVE_HTTPCLIENT
+  #if MBEDO_HAS_WIFI
+    #if MBEDO_HAS_SSL_CLIENT
+    WiFiSSLClient sslClient;
+    WiFiClient plainClient;
+    Client* transport = useHttps ? static_cast<Client*>(&sslClient) : static_cast<Client*>(&plainClient);
+    return performViaClient(transport, host, port, hostPort, path, method, requestBody, outStatusCode, outResponseBody);
+    #else
+    if (useHttps) {
+      Serial.println(F("[MbedoHttp] Wi-Fi backend has no native TLS; configure http:// URL or inject SSL Client."));
+      return false;
+    }
+    WiFiClient plainClient;
+    return performViaClient(&plainClient, host, port, hostPort, path, method, requestBody, outStatusCode, outResponseBody);
+    #endif
+  #else
+    (void)host;
+    (void)port;
+    (void)path;
+    (void)method;
+    (void)requestBody;
+    Serial.println(F("[MbedoHttp] Non-WiFi board requires Mbedo.setClient(&ethClient) or MbedoSerialTransport."));
+    return false;
+  #endif
 #else
+    return false;
+#endif
+  }
+
+#if MBEDO_HAS_NATIVE_HTTPCLIENT
   uint8_t maxAttempts = _keepAlive ? 2 : 1;
 
   for (uint8_t attempt = 0; attempt < maxAttempts; attempt++) {
@@ -223,13 +282,13 @@ bool MbedoHttpTransport::performHttpRequest(
     bool begun = false;
     if (useHttps) {
       if (!_tlsInitialized && _rootCa) {
-#if defined(ESP8266)
+  #if MBEDO_HAS_BEARSSL
         _cert = new BearSSL::X509List(_rootCa);
         _tlsClient.setTrustAnchors(_cert);
         _tlsClient.setSession(&_tlsSession);
-#else
+  #else
         _tlsClient.setCACert(_rootCa);
-#endif
+  #endif
         _tlsInitialized = true;
       }
       begun = _http.begin(_tlsClient, url);
@@ -238,7 +297,7 @@ bool MbedoHttpTransport::performHttpRequest(
     }
 
     if (!begun) {
-      Serial.println(F("[MbedoConnect] Failed to open connection."));
+      Serial.println(F("[MbedoHttp] Failed to open connection."));
       return false;
     }
 
@@ -259,12 +318,11 @@ bool MbedoHttpTransport::performHttpRequest(
       return true;
     }
 
-    // Stale keep-alive socket closed by peer: tear down and retry once on a fresh connection.
     if (attempt + 1 == maxAttempts) {
       Serial.print(F("[MbedoHttp] Request failed ("));
       Serial.print(HTTPClient::errorToString(outStatusCode));
       Serial.println(')');
-#if defined(ESP8266)
+  #if MBEDO_HAS_BEARSSL
       if (useHttps) {
         char sslErr[96] = {0};
         _tlsClient.getLastSSLError(sslErr, sizeof(sslErr));
@@ -273,11 +331,11 @@ bool MbedoHttpTransport::performHttpRequest(
           Serial.println(sslErr);
         }
       }
-#endif
+  #endif
     }
     resetConnections();
   }
+#endif
 
   return false;
-#endif
 }
