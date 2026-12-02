@@ -9,6 +9,31 @@ Official lightweight C++ SDK for **Mbedo Connect** (`ESP32`, `ESP8266`, and `Ard
 
 ---
 
+## Supported Boards & Feature Matrix
+
+`MbedoConnect` targets three Arduino architectures (`esp32`, `esp8266`, `renesas_uno`):
+
+| Board Family | Arduino Core / FQBN | PlatformIO Target | Notes |
+| :--- | :--- | :--- | :--- |
+| **ESP32** (DevKit, S2, S3, C3, C6) | `esp32:esp32:esp32` | `espressif32` / `esp32dev` | Full feature set including NVS Preferences, TWAI CAN, ESP-NOW, OTA & Captive Portal |
+| **ESP8266** (NodeMCU v2/v3, D1 Mini) | `esp8266:esp8266:nodemcuv2` | `espressif8266` / `nodemcuv2` | BearSSL TLS + `MBEDO_LOW_MEMORY` auto-scaling |
+| **Arduino UNO R4 WiFi** | `arduino:renesas_uno:unor4wifi` | `renesas-ra` / `uno_r4_wifi` | `WiFiS3` / `WiFiSSLClient` + `Arduino_CAN` + `MBEDO_LOW_MEMORY` auto-scaling |
+
+| Feature / Module | ESP32 | ESP8266 | UNO R4 WiFi |
+| :--- | :---: | :---: | :---: |
+| HTTPS Keep-Alive Telemetry & Commands (`MbedoConnect.h`) | Yes | Yes | Yes |
+| WebSocket `wss://` / `ws://` (`MbedoWsTransport.h`) | Yes | Yes | Yes |
+| MQTT 3.1.1 / MQTTS + LWT (`MbedoMqttTransport.h`) | Yes | Yes | Yes |
+| Modbus RTU & TCP (`MbedoModbus.h`) | Yes | Yes | Yes |
+| Offline Ring Buffer & Command ACK | Yes | Yes | Yes |
+| HTTPS OTA Updates (`MbedoOta.h`) | Yes | Yes | — |
+| SoftAP Captive Portal (`MbedoCaptivePortal.h`) | Yes | Yes | — |
+| ESP-NOW Mesh Gateway (`MbedoEspNow.h`) | Yes | Yes | — |
+| CAN / TWAI Bus Bridge (`MbedoCan.h`) | Yes | — | Yes |
+| NVS Flash & WebSerial Provisioning (`Preferences.h`) | Yes | — | — |
+
+---
+
 ## Installing in Arduino IDE / PlatformIO
 
 ### 1. Zip Import (Immediate)
