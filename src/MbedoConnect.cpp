@@ -3,6 +3,7 @@
 
 MbedoConnect::MbedoConnect()
   : _serverUrl(MBEDO_DEFAULT_SERVER_URL),
+    _ackUrl(MBEDO_DEFAULT_ACK_URL),
     _nvsNamespace(MBEDO_DEFAULT_NVS_NAMESPACE),
     _rootCa(MBEDO_ROOT_CA_PEM),
     _httpTimeoutMs(5000),
@@ -13,6 +14,13 @@ MbedoConnect::MbedoConnect()
     _lastPollMs(0),
     _credentialsReady(false),
     _keepAlive(MBEDO_DEFAULT_KEEP_ALIVE != 0),
+    _autoAck(false),
+    _offlineBufferEnabled(false),
+    _offlineFlushIntervalMs(250),
+    _lastOfflineFlushMs(0),
+    _offlineHead(0),
+    _offlineTail(0),
+    _offlineCount(0),
     _transport(&_defaultTransport),
     _adapterCount(0),
     _handlerCount(0),
@@ -35,9 +43,12 @@ bool MbedoConnect::isOn(JsonVariantConst value) {
 void MbedoConnect::deriveCommandsUrl() {
   int idx = _serverUrl.indexOf("/api/v1/telemetry");
   if (idx >= 0) {
-    _commandsUrl = _serverUrl.substring(0, idx) + "/api/v1/commands/pending";
+    String base = _serverUrl.substring(0, idx);
+    _commandsUrl = base + "/api/v1/commands/pending";
+    _ackUrl = base + "/api/v1/commands/ack";
   } else {
     _commandsUrl = MBEDO_DEFAULT_COMMANDS_URL;
+    _ackUrl = MBEDO_DEFAULT_ACK_URL;
   }
 }
 
@@ -90,6 +101,67 @@ void MbedoConnect::setKeepAlive(bool enabled) {
   if (_credentialsReady) {
     configureTransport();
   }
+}
+
+void MbedoConnect::setOfflineBuffer(bool enabled, uint16_t flushIntervalMs) {
+  _offlineBufferEnabled = enabled;
+  _offlineFlushIntervalMs = flushIntervalMs >= 50 ? flushIntervalMs : 50;
+}
+
+uint8_t MbedoConnect::getOfflineQueueCount() const {
+  return _offlineCount;
+}
+
+void MbedoConnect::clearOfflineBuffer() {
+  for (uint8_t i = 0; i < MBEDO_OFFLINE_QUEUE_SIZE; i++) {
+    _offlineQueue[i] = "";
+  }
+  _offlineHead = 0;
+  _offlineTail = 0;
+  _offlineCount = 0;
+}
+
+void MbedoConnect::setAckUrl(const char* ackUrl) {
+  if (ackUrl && strlen(ackUrl) > 0) {
+    _ackUrl = ackUrl;
+  }
+}
+
+void MbedoConnect::setAutoAck(bool enabled) {
+  _autoAck = enabled;
+}
+
+const String& MbedoConnect::getLastRequestId() const {
+  return _lastRequestId;
+}
+
+bool MbedoConnect::sendAck(const char* requestId, bool ok, const char* message) {
+  if (!requestId || strlen(requestId) == 0) return false;
+  if (!_credentialsReady || WiFi.status() != WL_CONNECTED || !_transport || !_transport->isReady()) {
+    return false;
+  }
+
+#if ARDUINOJSON_VERSION_MAJOR >= 7
+  JsonDocument ackDoc;
+#else
+  StaticJsonDocument<256> ackDoc;
+#endif
+  ackDoc["type"] = "ack";
+  ackDoc["requestId"] = requestId;
+  ackDoc["ok"] = ok;
+  if (message && strlen(message) > 0) {
+    ackDoc["message"] = message;
+  }
+
+  String body;
+  serializeJson(ackDoc, body);
+
+  int code = 0;
+  String response;
+  if (!_transport->sendAck(_ackUrl, body, code, response)) {
+    return false;
+  }
+  return code >= 200 && code < 300;
 }
 
 void MbedoConnect::setServerUrl(const char* serverUrl) {
@@ -323,6 +395,7 @@ void MbedoConnect::run() {
     while (_transport->hasPendingPush()) {
       if (!pollCommands()) break;
     }
+    flushOfflineBuffer();
   }
 
   for (uint8_t i = 0; i < _adapterCount; i++) {
@@ -376,25 +449,33 @@ void MbedoConnect::onAnyCommand(MbedoAnyCommandCallback callback) {
   _anyCallback = callback;
 }
 
-void MbedoConnect::dispatchKey(const char* key, JsonVariantConst value) {
-  if (!key || strlen(key) == 0) return;
+bool MbedoConnect::dispatchKey(const char* key, JsonVariantConst value) {
+  if (!key || strlen(key) == 0) return false;
+  bool matched = false;
 
   for (uint8_t i = 0; i < _handlerCount; i++) {
     if (_handlers[i].key == key && _handlers[i].callback) {
       _handlers[i].callback(value);
+      matched = true;
     }
   }
 
   for (uint8_t i = 0; i < _adapterCount; i++) {
-    if (_adapters[i]) {
-      _adapters[i]->handleCommand(key, value);
+    if (_adapters[i] && _adapters[i]->handleCommand(key, value)) {
+      matched = true;
     }
   }
+  return matched;
 }
 
 void MbedoConnect::dispatchCommandObject(JsonObjectConst cmdObj) {
+  const char* reqId = cmdObj["requestId"] | (const char*)nullptr;
+  _lastRequestId = reqId ? reqId : "";
+  bool matched = false;
+
   if (_anyCallback) {
     _anyCallback(cmdObj);
+    matched = true;
   }
 
   // 1. Dispatch named COMMAND_WRAPPER commands (e.g. {"command":"toggle_relay","params":{"state":"ON"}})
@@ -414,7 +495,7 @@ void MbedoConnect::dispatchCommandObject(JsonObjectConst cmdObj) {
       wrapperVal = cmdObj;
     }
 
-    dispatchKey(cmdName, wrapperVal);
+    if (dispatchKey(cmdName, wrapperVal)) matched = true;
   }
 
   // 2. Dispatch direct RAW_JSON keys (e.g. {"fan1": "ON", "fan1_speed": 3})
@@ -426,7 +507,7 @@ void MbedoConnect::dispatchCommandObject(JsonObjectConst cmdObj) {
     }
     if (cmdName && strcmp(key, cmdName) == 0) continue;
 
-    dispatchKey(key, kv.value());
+    if (dispatchKey(key, kv.value())) matched = true;
   }
 
   // 3. Dispatch inner COMMAND_WRAPPER params keys (e.g. {"command":"set_fan","params":{"fan1":"ON"}})
@@ -436,8 +517,12 @@ void MbedoConnect::dispatchCommandObject(JsonObjectConst cmdObj) {
       const char* key = kv.key().c_str();
       if (cmdName && strcmp(key, cmdName) == 0) continue;
 
-      dispatchKey(key, kv.value());
+      if (dispatchKey(key, kv.value())) matched = true;
     }
+  }
+
+  if (_autoAck && matched && _lastRequestId.length() > 0) {
+    sendAck(_lastRequestId.c_str(), true);
   }
 }
 
@@ -474,8 +559,42 @@ void MbedoConnect::parseAndDispatchResponse(const String& responseBody) {
   }
 }
 
-bool MbedoConnect::send() {
+void MbedoConnect::enqueueOffline(const String& payload) {
+  if (!_offlineBufferEnabled || payload.length() == 0) return;
+  if (_offlineCount >= MBEDO_OFFLINE_QUEUE_SIZE) {
+    _offlineHead = (_offlineHead + 1) % MBEDO_OFFLINE_QUEUE_SIZE;
+    _offlineCount--;
+  }
+  _offlineQueue[_offlineTail] = payload;
+  _offlineTail = (_offlineTail + 1) % MBEDO_OFFLINE_QUEUE_SIZE;
+  _offlineCount++;
+}
+
+void MbedoConnect::flushOfflineBuffer() {
+  if (!_offlineBufferEnabled || _offlineCount == 0) return;
   if (!_credentialsReady || WiFi.status() != WL_CONNECTED || !_transport || !_transport->isReady()) {
+    return;
+  }
+
+  unsigned long now = millis();
+  if (now - _lastOfflineFlushMs < _offlineFlushIntervalMs) return;
+  _lastOfflineFlushMs = now;
+
+  int code = 0;
+  String response;
+  if (!_transport->sendTelemetry(_offlineQueue[_offlineHead], code, response)) {
+    return;
+  }
+  if (code >= 200 && code < 300) {
+    parseAndDispatchResponse(response);
+    _offlineQueue[_offlineHead] = "";
+    _offlineHead = (_offlineHead + 1) % MBEDO_OFFLINE_QUEUE_SIZE;
+    _offlineCount--;
+  }
+}
+
+bool MbedoConnect::send() {
+  if (!_credentialsReady) {
     return false;
   }
 
@@ -485,28 +604,36 @@ bool MbedoConnect::send() {
     }
   }
 
-  _telemetryDoc["rssi"] = WiFi.RSSI();
+  bool online = (WiFi.status() == WL_CONNECTED && _transport && _transport->isReady());
+  _telemetryDoc["rssi"] = online ? WiFi.RSSI() : 0;
   _telemetryDoc["uptime"] = millis() / 1000;
 
-  String body;
-  serializeJson(_telemetryDoc, body);
+  if (online) {
+    String body;
+    serializeJson(_telemetryDoc, body);
 
-  int code = 0;
-  String response;
-  if (!_transport->sendTelemetry(body, code, response)) {
-    return false;
+    int code = 0;
+    String response;
+    if (_transport->sendTelemetry(body, code, response)) {
+      if (code >= 200 && code < 300) {
+        parseAndDispatchResponse(response);
+        clearPayload();
+        return true;
+      }
+      Serial.print("[MbedoConnect] Upload failed (HTTP ");
+      Serial.print(code);
+      Serial.print("): ");
+      Serial.println(response);
+    }
   }
 
-  if (code >= 200 && code < 300) {
-    parseAndDispatchResponse(response);
+  if (_offlineBufferEnabled) {
+    _telemetryDoc["queued"] = true;
+    String queuedBody;
+    serializeJson(_telemetryDoc, queuedBody);
+    enqueueOffline(queuedBody);
     clearPayload();
-    return true;
   }
-
-  Serial.print("[MbedoConnect] Upload failed (HTTP ");
-  Serial.print(code);
-  Serial.print("): ");
-  Serial.println(response);
   return false;
 }
 

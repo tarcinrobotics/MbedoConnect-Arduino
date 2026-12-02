@@ -70,6 +70,12 @@ void setup() {
 }
 ```
 
+### 3. Edge Mesh, CAN Bus & Offline Reliability
+- **Offline Ring Buffer**: `Mbedo.setOfflineBuffer(true)` queues unsent telemetry snapshots during Wi-Fi/WAN drops and flushes automatically on reconnect.
+- **Command ACKs**: `Mbedo.setAutoAck(true)` / `Mbedo.sendAck(requestId, true)` reports execution receipts back to Mbedo Connect.
+- **ESP-NOW Mesh Gateway (`#include <MbedoEspNow.h>`)**: Bridges ESP32/ESP8266 ESP-NOW sensor nodes and command routes cleanly to the cloud.
+- **CAN / TWAI Bus (`#include <MbedoCan.h>`)**: Native ESP32 TWAI and Arduino UNO R4 CAN frame decoding & command transmission.
+
 ### Examples Included
 - `01_QuickStart_HTTPS` — Minimal HTTPS telemetry sketch
 - `02_ZeroSecret_Preferences_Provision` — ESP32 NVS Flash provisioning via WebSerial
@@ -78,6 +84,8 @@ void setup() {
 - `05_Modbus_TCP_Bridge` — LAN Modbus TCP PLC/inverter bridge
 - `06_WebSocket_Realtime_Control` — Persistent `wss://` real-time push & telemetry
 - `07_MQTT_Telemetry_And_LWT` — MQTT 3.1.1 / MQTTS QoS 1 + LWT presence
+- `08_EspNow_Mesh_Gateway` — ESP-NOW multi-node mesh gateway + offline ring buffer
+- `09_CAN_Bus_Telemetry_Bridge` — ESP32 TWAI & UNO R4 CAN bus telemetry/command bridge
 
 ---
 

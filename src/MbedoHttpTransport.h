@@ -43,6 +43,13 @@ public:
     String& outResponseBody
   ) override;
 
+  bool sendAck(
+    const String& ackUrl,
+    const String& payload,
+    int& outStatusCode,
+    String& outResponseBody
+  ) override;
+
 private:
   String _clientId;
   String _clientSecret;

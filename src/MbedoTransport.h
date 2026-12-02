@@ -40,6 +40,21 @@ public:
     String& outResponseBody
   ) = 0;
 
+  virtual bool sendAck(
+    const String& ackUrl,
+    const String& payload,
+    int& outStatusCode,
+    String& outResponseBody
+  ) {
+    (void)ackUrl;
+    if (supportsPush()) {
+      return sendTelemetry(payload, outStatusCode, outResponseBody);
+    }
+    outStatusCode = 0;
+    outResponseBody = "";
+    return false;
+  }
+
   virtual bool supportsPush() const { return false; }
   virtual bool hasPendingPush() const { return false; }
 };

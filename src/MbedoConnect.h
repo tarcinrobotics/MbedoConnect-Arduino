@@ -92,6 +92,17 @@ public:
   // Toggle persistent HTTP/TLS keep-alive on the default HTTPS transport (ESP32/ESP8266)
   void setKeepAlive(bool enabled);
 
+  // Offline telemetry ring buffer (queues failed/offline send() payloads and flushes on reconnect)
+  void setOfflineBuffer(bool enabled, uint16_t flushIntervalMs = 250);
+  uint8_t getOfflineQueueCount() const;
+  void clearOfflineBuffer();
+
+  // Command ACK receipts (for commands carrying requestId)
+  void setAckUrl(const char* ackUrl);
+  void setAutoAck(bool enabled);
+  bool sendAck(const char* requestId, bool ok = true, const char* message = nullptr);
+  const String& getLastRequestId() const;
+
   void setServerUrl(const char* serverUrl);
   void setSendTimeout(uint16_t timeoutMs);
   bool isConnected() const;
@@ -109,7 +120,9 @@ private:
   String _wifiPassword;
   String _serverUrl;
   String _commandsUrl;
+  String _ackUrl;
   String _nvsNamespace;
+  String _lastRequestId;
   const char* _rootCa;
 
   uint16_t _httpTimeoutMs;
@@ -120,6 +133,15 @@ private:
   unsigned long _lastPollMs;
   bool _credentialsReady;
   bool _keepAlive;
+  bool _autoAck;
+
+  bool _offlineBufferEnabled;
+  uint16_t _offlineFlushIntervalMs;
+  unsigned long _lastOfflineFlushMs;
+  String _offlineQueue[MBEDO_OFFLINE_QUEUE_SIZE];
+  uint8_t _offlineHead;
+  uint8_t _offlineTail;
+  uint8_t _offlineCount;
 
   MbedoHttpTransport _defaultTransport;
   IMbedoTransport* _transport;
@@ -141,7 +163,9 @@ private:
   void configureTransport();
   void connectWiFi();
   void processSerialProvisioning();
-  void dispatchKey(const char* key, JsonVariantConst value);
+  void enqueueOffline(const String& payload);
+  void flushOfflineBuffer();
+  bool dispatchKey(const char* key, JsonVariantConst value);
   void dispatchCommandObject(JsonObjectConst cmdObj);
   void parseAndDispatchResponse(const String& responseBody);
 };

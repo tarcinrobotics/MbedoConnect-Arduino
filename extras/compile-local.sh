@@ -31,8 +31,10 @@ if [[ "$BOARD" == "all" || "$BOARD" == "esp32" ]] && echo "$CORES_JSON" | grep -
     "examples/04_Modbus_RTU_Gateway" \
     "examples/05_Modbus_TCP_Bridge" \
     "examples/06_WebSocket_Realtime_Control" \
-    "examples/07_MQTT_Telemetry_And_LWT"
-  compiled=$((compiled + 7))
+    "examples/07_MQTT_Telemetry_And_LWT" \
+    "examples/08_EspNow_Mesh_Gateway" \
+    "examples/09_CAN_Bus_Telemetry_Bridge"
+  compiled=$((compiled + 9))
 fi
 
 if [[ "$BOARD" == "all" || "$BOARD" == "esp8266" ]] && echo "$CORES_JSON" | grep -q "esp8266:esp8266"; then
@@ -42,8 +44,9 @@ if [[ "$BOARD" == "all" || "$BOARD" == "esp8266" ]] && echo "$CORES_JSON" | grep
     "examples/04_Modbus_RTU_Gateway" \
     "examples/05_Modbus_TCP_Bridge" \
     "examples/06_WebSocket_Realtime_Control" \
-    "examples/07_MQTT_Telemetry_And_LWT"
-  compiled=$((compiled + 6))
+    "examples/07_MQTT_Telemetry_And_LWT" \
+    "examples/08_EspNow_Mesh_Gateway"
+  compiled=$((compiled + 7))
 fi
 
 if [[ "$BOARD" == "all" || "$BOARD" == "r4" ]] && echo "$CORES_JSON" | grep -q "arduino:renesas_uno"; then
@@ -53,8 +56,9 @@ if [[ "$BOARD" == "all" || "$BOARD" == "r4" ]] && echo "$CORES_JSON" | grep -q "
     "examples/04_Modbus_RTU_Gateway" \
     "examples/05_Modbus_TCP_Bridge" \
     "examples/06_WebSocket_Realtime_Control" \
-    "examples/07_MQTT_Telemetry_And_LWT"
-  compiled=$((compiled + 6))
+    "examples/07_MQTT_Telemetry_And_LWT" \
+    "examples/09_CAN_Bus_Telemetry_Bridge"
+  compiled=$((compiled + 7))
 fi
 
 echo "Local verification summary: $compiled compiled."

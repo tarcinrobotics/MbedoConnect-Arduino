@@ -74,7 +74,9 @@ $targets = @(
       'examples/04_Modbus_RTU_Gateway',
       'examples/05_Modbus_TCP_Bridge',
       'examples/06_WebSocket_Realtime_Control',
-      'examples/07_MQTT_Telemetry_And_LWT'
+      'examples/07_MQTT_Telemetry_And_LWT',
+      'examples/08_EspNow_Mesh_Gateway',
+      'examples/09_CAN_Bus_Telemetry_Bridge'
     )
   },
   @{
@@ -88,7 +90,8 @@ $targets = @(
       'examples/04_Modbus_RTU_Gateway',
       'examples/05_Modbus_TCP_Bridge',
       'examples/06_WebSocket_Realtime_Control',
-      'examples/07_MQTT_Telemetry_And_LWT'
+      'examples/07_MQTT_Telemetry_And_LWT',
+      'examples/08_EspNow_Mesh_Gateway'
     )
   },
   @{
@@ -102,7 +105,8 @@ $targets = @(
       'examples/04_Modbus_RTU_Gateway',
       'examples/05_Modbus_TCP_Bridge',
       'examples/06_WebSocket_Realtime_Control',
-      'examples/07_MQTT_Telemetry_And_LWT'
+      'examples/07_MQTT_Telemetry_And_LWT',
+      'examples/09_CAN_Bus_Telemetry_Bridge'
     )
   }
 )

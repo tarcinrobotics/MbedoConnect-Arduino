@@ -10,6 +10,8 @@ MbedoModbusTCP	KEYWORD1
 MbedoSocketClient	KEYWORD1
 MbedoWsTransport	KEYWORD1
 MbedoMqttTransport	KEYWORD1
+MbedoEspNowGateway	KEYWORD1
+MbedoCanAdapter	KEYWORD1
 
 # Methods & Functions
 begin	KEYWORD2
@@ -59,8 +61,32 @@ setPingInterval	KEYWORD2
 setKeepAliveInterval	KEYWORD2
 supportsPush	KEYWORD2
 hasPendingPush	KEYWORD2
+setOfflineBuffer	KEYWORD2
+getOfflineQueueCount	KEYWORD2
+clearOfflineBuffer	KEYWORD2
+setAckUrl	KEYWORD2
+setAutoAck	KEYWORD2
+sendAck	KEYWORD2
+getLastRequestId	KEYWORD2
+addPeer	KEYWORD2
+bindCommandPeer	KEYWORD2
+bindCommandAlias	KEYWORD2
+sendToPeer	KEYWORD2
+sendToAlias	KEYWORD2
+setPrefixWithAlias	KEYWORD2
+parseMac	KEYWORD2
+mapSignalU8	KEYWORD2
+mapSignalU16	KEYWORD2
+mapSignalS16	KEYWORD2
+mapSignalU32	KEYWORD2
+mapSignalFloat	KEYWORD2
+bindCommandBool	KEYWORD2
+bindCommandU8	KEYWORD2
+bindCommandU16	KEYWORD2
+sendFrame	KEYWORD2
 
 # Constants
 MBEDO_DEFAULT_SERVER_URL	LITERAL1
 MBEDO_DEFAULT_COMMANDS_URL	LITERAL1
 MBEDO_DEFAULT_WS_URL	LITERAL1
+MBEDO_DEFAULT_ACK_URL	LITERAL1

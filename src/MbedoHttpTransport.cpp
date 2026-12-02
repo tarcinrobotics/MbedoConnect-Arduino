@@ -89,6 +89,15 @@ bool MbedoHttpTransport::pollCommands(
   return performHttpRequest(_commandsUrl, "GET", "", outStatusCode, outResponseBody);
 }
 
+bool MbedoHttpTransport::sendAck(
+  const String& ackUrl,
+  const String& payload,
+  int& outStatusCode,
+  String& outResponseBody
+) {
+  return performHttpRequest(ackUrl, "POST", payload, outStatusCode, outResponseBody);
+}
+
 bool MbedoHttpTransport::performHttpRequest(
   const String& url,
   const char* method,
