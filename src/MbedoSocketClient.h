@@ -106,7 +106,11 @@ inline bool MbedoSocketClient::connect(
     (void)allowInsecure;
 #elif defined(ESP8266)
     _tls.setSession(&_tlsSession);
-    if (allowInsecure || !rootCa || strlen(rootCa) == 0) {
+    bool hasRootCa = (rootCa != nullptr) &&
+      ((reinterpret_cast<uintptr_t>(rootCa) >= 0x40200000UL
+          ? pgm_read_byte(rootCa)
+          : *rootCa) != '\0');
+    if (allowInsecure || !hasRootCa) {
       _tls.setInsecure();
       _lastRootCa = nullptr;
     } else if (_lastRootCa != rootCa || !_cert) {

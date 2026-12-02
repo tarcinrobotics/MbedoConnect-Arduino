@@ -350,20 +350,26 @@ void MbedoConnect::connectWiFi() {
   if (_wifiSsid.length() == 0) return;
 
 #if defined(ESP32) || defined(ESP8266)
-  WiFi.mode(WIFI_STA);
-#endif
-#if defined(ESP32)
   WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
+#endif
+#if defined(ESP8266)
+  if (WiFi.status() != WL_CONNECTED) {
+    WiFi.disconnect(false);
+    delay(50);
+  }
 #endif
   WiFi.begin(_wifiSsid.c_str(), _wifiPassword.c_str());
 
   Serial.print(F("[MbedoConnect] Connecting WiFi"));
   unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) {
-    delay(350);
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) {
+    delay(250);
+    yield();
     Serial.print(F("."));
   }
+  _lastWiFiRetryMs = millis();
 
   if (WiFi.status() == WL_CONNECTED) {
     Serial.print(F("\n[MbedoConnect] Online ("));
@@ -377,11 +383,14 @@ void MbedoConnect::connectWiFi() {
       unsigned long ntpWait = millis();
       while (time(nullptr) < 100000 && millis() - ntpWait < 4000) {
         delay(100);
+        yield();
       }
     }
 #endif
   } else {
-    Serial.println(F("\n[MbedoConnect] WiFi pending; will retry cleanly in run()."));
+    Serial.print(F("\n[MbedoConnect] WiFi pending (status="));
+    Serial.print(static_cast<int>(WiFi.status()));
+    Serial.println(F("); will retry cleanly in run()."));
   }
 }
 
@@ -438,7 +447,7 @@ void MbedoConnect::run() {
   if (_credentialsReady && WiFi.status() != WL_CONNECTED && now - _lastWiFiRetryMs >= _wifiRetryIntervalMs) {
     _lastWiFiRetryMs = now;
     Serial.println(F("[MbedoConnect] Reconnecting WiFi..."));
-#if defined(ESP32) || defined(ESP8266)
+#if defined(ESP32)
     WiFi.reconnect();
 #else
     WiFi.begin(_wifiSsid.c_str(), _wifiPassword.c_str());
