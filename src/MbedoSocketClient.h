@@ -16,15 +16,15 @@
 #endif
 
 /**
- * Cross-board TCP / TLS Client wrapper shared by WebSocket and MQTT transports.
+ * Header-only cross-board TCP / TLS Client wrapper shared by WebSocket and MQTT transports.
  * Supports ESP32 (WiFiClientSecure), ESP8266 (BearSSL), and Arduino UNO R4 WiFi (WiFiSSLClient).
  */
 class MbedoSocketClient {
 public:
-  MbedoSocketClient();
-  ~MbedoSocketClient();
+  inline MbedoSocketClient();
+  inline ~MbedoSocketClient();
 
-  bool connect(
+  inline bool connect(
     const char* host,
     uint16_t port,
     bool useTls,
@@ -33,16 +33,16 @@ public:
     bool allowInsecure = false
   );
 
-  void stop();
-  bool connected();
-  int available();
-  int read();
-  int read(uint8_t* buf, size_t size);
-  bool readExact(uint8_t* dst, size_t len, uint16_t timeoutMs);
-  bool readLine(String& outLine, uint16_t timeoutMs);
-  bool writeAll(const uint8_t* data, size_t len);
-  void flush();
-  Client* stream();
+  inline void stop();
+  inline bool connected();
+  inline int available();
+  inline int read();
+  inline int read(uint8_t* buf, size_t size);
+  inline bool readExact(uint8_t* dst, size_t len, uint16_t timeoutMs);
+  inline bool readLine(String& outLine, uint16_t timeoutMs);
+  inline bool writeAll(const uint8_t* data, size_t len);
+  inline void flush();
+  inline Client* stream();
 
 private:
 #if defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
@@ -58,3 +58,155 @@ private:
   WiFiClient _plain;
   bool _useTls;
 };
+
+inline MbedoSocketClient::MbedoSocketClient()
+  :
+#if defined(ESP8266)
+    _cert(nullptr),
+    _lastRootCa(nullptr),
+#elif !(defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS))
+    _lastRootCa(nullptr),
+#endif
+    _useTls(false) {}
+
+inline MbedoSocketClient::~MbedoSocketClient() {
+  stop();
+#if defined(ESP8266)
+  delete _cert;
+  _cert = nullptr;
+#endif
+}
+
+inline Client* MbedoSocketClient::stream() {
+  return _useTls ? static_cast<Client*>(&_tls) : static_cast<Client*>(&_plain);
+}
+
+inline bool MbedoSocketClient::connect(
+  const char* host,
+  uint16_t port,
+  bool useTls,
+  const char* rootCa,
+  uint16_t timeoutMs,
+  bool allowInsecure
+) {
+  stop();
+  _useTls = useTls;
+  if (!host || strlen(host) == 0 || WiFi.status() != WL_CONNECTED) {
+    return false;
+  }
+
+  if (useTls) {
+#if defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS)
+    (void)rootCa;
+    (void)allowInsecure;
+#elif defined(ESP8266)
+    if (allowInsecure || !rootCa || strlen(rootCa) == 0) {
+      _tls.setInsecure();
+      _lastRootCa = nullptr;
+    } else if (_lastRootCa != rootCa || !_cert) {
+      delete _cert;
+      _cert = new BearSSL::X509List(rootCa);
+      _tls.setTrustAnchors(_cert);
+      _lastRootCa = rootCa;
+    }
+#else
+    if (allowInsecure || !rootCa || strlen(rootCa) == 0) {
+      _tls.setInsecure();
+      _lastRootCa = nullptr;
+    } else if (_lastRootCa != rootCa) {
+      _tls.setCACert(rootCa);
+      _lastRootCa = rootCa;
+    }
+#endif
+  }
+
+  Client* c = stream();
+  c->setTimeout(timeoutMs >= 500 ? timeoutMs : 500);
+  return c->connect(host, port);
+}
+
+inline void MbedoSocketClient::stop() {
+  _tls.stop();
+  _plain.stop();
+}
+
+inline bool MbedoSocketClient::connected() {
+  Client* c = stream();
+  return c && c->connected();
+}
+
+inline int MbedoSocketClient::available() {
+  Client* c = stream();
+  return c ? c->available() : 0;
+}
+
+inline int MbedoSocketClient::read() {
+  Client* c = stream();
+  return c ? c->read() : -1;
+}
+
+inline int MbedoSocketClient::read(uint8_t* buf, size_t size) {
+  Client* c = stream();
+  return c ? c->read(buf, size) : -1;
+}
+
+inline bool MbedoSocketClient::readExact(uint8_t* dst, size_t len, uint16_t timeoutMs) {
+  size_t got = 0;
+  unsigned long start = millis();
+  while (got < len && millis() - start < timeoutMs) {
+    int avail = available();
+    if (avail > 0) {
+      int n = read(dst + got, len - got);
+      if (n > 0) {
+        got += static_cast<size_t>(n);
+        continue;
+      }
+    }
+    if (!connected()) break;
+    delay(1);
+  }
+  return got == len;
+}
+
+inline bool MbedoSocketClient::readLine(String& outLine, uint16_t timeoutMs) {
+  outLine = "";
+  unsigned long start = millis();
+  while (millis() - start < timeoutMs) {
+    if (available() > 0) {
+      int ch = read();
+      if (ch < 0) continue;
+      if (ch == '\n') {
+        outLine.trim();
+        return true;
+      }
+      if (ch != '\r') {
+        outLine += static_cast<char>(ch);
+      }
+      if (outLine.length() > 1024) {
+        return false;
+      }
+      continue;
+    }
+    if (!connected()) break;
+    delay(1);
+  }
+  return false;
+}
+
+inline bool MbedoSocketClient::writeAll(const uint8_t* data, size_t len) {
+  if (!data || len == 0) return true;
+  Client* c = stream();
+  if (!c) return false;
+  size_t sent = 0;
+  while (sent < len) {
+    size_t chunk = c->write(data + sent, len - sent);
+    if (chunk == 0) return false;
+    sent += chunk;
+  }
+  return true;
+}
+
+inline void MbedoSocketClient::flush() {
+  Client* c = stream();
+  if (c) c->flush();
+}

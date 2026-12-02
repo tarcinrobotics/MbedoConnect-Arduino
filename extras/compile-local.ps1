@@ -1,23 +1,39 @@
 <#
 .SYNOPSIS
-  Locally compile-verifies MbedoConnect example sketches using arduino-cli (saving GitHub Actions minutes).
+  Locally compile-verifies MbedoConnect sketches using arduino-cli with build caching,
+  smoke/full suites, and parallel per-board compilation.
 
 .USAGE
+  # Fast smoke check (01_QuickStart_HTTPS + unified MbedoSmokeTest across all boards in parallel):
   powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1
+
+  # Full regression check across all 25 example/board combinations:
+  powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -Suite full
+
+  # Single board or auto-install missing cores + ArduinoJson:
   powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -Board esp32
   powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -InstallMissing
 #>
 param(
   [ValidateSet('all', 'esp32', 'esp8266', 'r4')]
   [string]$Board = 'all',
+  [ValidateSet('smoke', 'full')]
+  [string]$Suite = 'smoke',
   [switch]$InstallMissing,
-  [switch]$Strict
+  [switch]$Strict,
+  [switch]$Sequential,
+  [switch]$CleanCache
 )
 
 $ErrorActionPreference = 'Stop'
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $LibraryRoot = Split-Path -Parent $ScriptDir
+$BuildCacheRoot = Join-Path $env:TEMP 'MbedoConnect-build-cache'
+
+if ($CleanCache -and (Test-Path $BuildCacheRoot)) {
+  Remove-Item -Path $BuildCacheRoot -Recurse -Force
+}
 
 function Resolve-ArduinoCli {
   $cmd = Get-Command 'arduino-cli' -ErrorAction SilentlyContinue
@@ -35,8 +51,9 @@ function Resolve-ArduinoCli {
 }
 
 $ArduinoCli = Resolve-ArduinoCli
-Write-Host "[MbedoConnect] Using CLI: $ArduinoCli" -ForegroundColor Cyan
-Write-Host "[MbedoConnect] Library:   $LibraryRoot" -ForegroundColor Cyan
+Write-Host "[MbedoConnect] Using CLI:   $ArduinoCli" -ForegroundColor Cyan
+Write-Host "[MbedoConnect] Library:     $LibraryRoot" -ForegroundColor Cyan
+Write-Host "[MbedoConnect] Suite/Cache: $Suite ($BuildCacheRoot)" -ForegroundColor Cyan
 
 # Ensure ArduinoJson dependency exists locally
 $libListJson = & $ArduinoCli lib list --format json | ConvertFrom-Json
@@ -61,53 +78,66 @@ if ($coreListJson.platforms) {
   $installedCores = $coreListJson | ForEach-Object { $_.id }
 }
 
+$smokeSketches = @(
+  'examples/01_QuickStart_HTTPS',
+  'extras/smoke/MbedoSmokeTest'
+)
+
 $targets = @(
   @{
     Key      = 'esp32'
     Core     = 'esp32:esp32'
     Fqbn     = 'esp32:esp32:esp32'
     BoardUrl = 'https://espressif.github.io/arduino-esp32/package_esp32_index.json'
-    Sketches = @(
-      'examples/01_QuickStart_HTTPS',
-      'examples/02_ZeroSecret_Preferences_Provision',
-      'examples/03_Spaces_Appliance_Control',
-      'examples/04_Modbus_RTU_Gateway',
-      'examples/05_Modbus_TCP_Bridge',
-      'examples/06_WebSocket_Realtime_Control',
-      'examples/07_MQTT_Telemetry_And_LWT',
-      'examples/08_EspNow_Mesh_Gateway',
-      'examples/09_CAN_Bus_Telemetry_Bridge'
-    )
+    Sketches = if ($Suite -eq 'smoke') { $smokeSketches } else {
+      @(
+        'examples/01_QuickStart_HTTPS',
+        'examples/02_ZeroSecret_Preferences_Provision',
+        'examples/03_Spaces_Appliance_Control',
+        'examples/04_Modbus_RTU_Gateway',
+        'examples/05_Modbus_TCP_Bridge',
+        'examples/06_WebSocket_Realtime_Control',
+        'examples/07_MQTT_Telemetry_And_LWT',
+        'examples/08_EspNow_Mesh_Gateway',
+        'examples/09_CAN_Bus_Telemetry_Bridge',
+        'examples/10_HTTPS_OTA_And_CaptivePortal'
+      )
+    }
   },
   @{
     Key      = 'esp8266'
     Core     = 'esp8266:esp8266'
     Fqbn     = 'esp8266:esp8266:nodemcuv2'
     BoardUrl = 'https://arduino.esp8266.com/stable/package_esp8266com_index.json'
-    Sketches = @(
-      'examples/01_QuickStart_HTTPS',
-      'examples/03_Spaces_Appliance_Control',
-      'examples/04_Modbus_RTU_Gateway',
-      'examples/05_Modbus_TCP_Bridge',
-      'examples/06_WebSocket_Realtime_Control',
-      'examples/07_MQTT_Telemetry_And_LWT',
-      'examples/08_EspNow_Mesh_Gateway'
-    )
+    Sketches = if ($Suite -eq 'smoke') { $smokeSketches } else {
+      @(
+        'examples/01_QuickStart_HTTPS',
+        'examples/03_Spaces_Appliance_Control',
+        'examples/04_Modbus_RTU_Gateway',
+        'examples/05_Modbus_TCP_Bridge',
+        'examples/06_WebSocket_Realtime_Control',
+        'examples/07_MQTT_Telemetry_And_LWT',
+        'examples/08_EspNow_Mesh_Gateway',
+        'examples/10_HTTPS_OTA_And_CaptivePortal'
+      )
+    }
   },
   @{
     Key      = 'r4'
     Core     = 'arduino:renesas_uno'
     Fqbn     = 'arduino:renesas_uno:unor4wifi'
     BoardUrl = ''
-    Sketches = @(
-      'examples/01_QuickStart_HTTPS',
-      'examples/03_Spaces_Appliance_Control',
-      'examples/04_Modbus_RTU_Gateway',
-      'examples/05_Modbus_TCP_Bridge',
-      'examples/06_WebSocket_Realtime_Control',
-      'examples/07_MQTT_Telemetry_And_LWT',
-      'examples/09_CAN_Bus_Telemetry_Bridge'
-    )
+    Sketches = if ($Suite -eq 'smoke') { $smokeSketches } else {
+      @(
+        'examples/01_QuickStart_HTTPS',
+        'examples/03_Spaces_Appliance_Control',
+        'examples/04_Modbus_RTU_Gateway',
+        'examples/05_Modbus_TCP_Bridge',
+        'examples/06_WebSocket_Realtime_Control',
+        'examples/07_MQTT_Telemetry_And_LWT',
+        'examples/09_CAN_Bus_Telemetry_Bridge'
+      )
+    }
   }
 )
 
@@ -115,7 +145,7 @@ if ($Board -ne 'all') {
   $targets = @($targets | Where-Object { $_.Key -eq $Board })
 }
 
-$compiled = 0
+$activeTargets = @()
 $skipped = 0
 
 foreach ($target in $targets) {
@@ -138,20 +168,80 @@ foreach ($target in $targets) {
       continue
     }
   }
+  $activeTargets += $target
+}
 
-  foreach ($relSketch in $target.Sketches) {
-    $sketchPath = Join-Path $LibraryRoot $relSketch
-    Write-Host "[COMPILE] $($target.Fqbn) -> $relSketch" -ForegroundColor Green
-    & $ArduinoCli compile --fqbn $target.Fqbn --library $LibraryRoot $sketchPath
-    if ($LASTEXITCODE -ne 0) {
-      throw "Compilation failed for $relSketch ($($target.Fqbn))."
+if ($activeTargets.Count -eq 0) {
+  throw 'No sketches compiled. Install at least one target board core or pass -InstallMissing.'
+}
+
+$compiled = 0
+$swTotal = [System.Diagnostics.Stopwatch]::StartNew()
+
+if (-not $Sequential -and $activeTargets.Count -gt 1) {
+  Write-Host "[MbedoConnect] Compiling $($activeTargets.Count) board targets in parallel..." -ForegroundColor Cyan
+  $jobs = @()
+  foreach ($target in $activeTargets) {
+    $jobs += Start-Job -Name "compile-$($target.Key)" -ScriptBlock {
+      param($Cli, $LibRoot, $CacheRoot, $TargetObj)
+      $count = 0
+      foreach ($relSketch in $TargetObj.Sketches) {
+        $sketchPath = Join-Path $LibRoot $relSketch
+        $sketchName = Split-Path -Leaf $relSketch
+        $buildPath = Join-Path (Join-Path $CacheRoot $TargetObj.Key) $sketchName
+        New-Item -ItemType Directory -Path $buildPath -Force | Out-Null
+        Write-Output "[COMPILE] $($TargetObj.Fqbn) -> $relSketch"
+        $out = & $Cli compile --fqbn $TargetObj.Fqbn --library $LibRoot --build-path $buildPath --jobs 0 $sketchPath 2>&1
+        $out | ForEach-Object { Write-Output $_ }
+        if ($LASTEXITCODE -ne 0) {
+          throw "Compilation failed for $relSketch ($($TargetObj.Fqbn))."
+        }
+        $count++
+      }
+      return $count
+    } -ArgumentList $ArduinoCli, $LibraryRoot, $BuildCacheRoot, $target
+  }
+
+  $failed = @()
+  foreach ($job in $jobs) {
+    $null = Wait-Job -Job $job
+    $jobOut = Receive-Job -Job $job 2>&1
+    foreach ($line in $jobOut) {
+      if ($line -is [int]) {
+        $compiled += $line
+      } else {
+        Write-Host $line
+      }
     }
-    $compiled++
+    if ($job.State -ne 'Completed') {
+      $failed += $job.Name
+    }
+    Remove-Job -Job $job -Force
+  }
+
+  if ($failed.Count -gt 0) {
+    throw "Parallel compilation failed for: $($failed -join ', ')"
+  }
+} else {
+  foreach ($target in $activeTargets) {
+    foreach ($relSketch in $target.Sketches) {
+      $sketchPath = Join-Path $LibraryRoot $relSketch
+      $sketchName = Split-Path -Leaf $relSketch
+      $buildPath = Join-Path (Join-Path $BuildCacheRoot $target.Key) $sketchName
+      New-Item -ItemType Directory -Path $buildPath -Force | Out-Null
+      Write-Host "[COMPILE] $($target.Fqbn) -> $relSketch" -ForegroundColor Green
+      & $ArduinoCli compile --fqbn $target.Fqbn --library $LibraryRoot --build-path $buildPath --jobs 0 $sketchPath
+      if ($LASTEXITCODE -ne 0) {
+        throw "Compilation failed for $relSketch ($($target.Fqbn))."
+      }
+      $compiled++
+    }
   }
 }
 
+$swTotal.Stop()
 Write-Host ""
-Write-Host "Local verification summary: $compiled compiled, $skipped skipped." -ForegroundColor Cyan
+Write-Host "Local verification summary: $compiled compiled, $skipped skipped in $([math]::Round($swTotal.Elapsed.TotalSeconds, 1))s." -ForegroundColor Cyan
 if ($compiled -eq 0) {
   throw 'No sketches compiled. Install at least one target board core or pass -InstallMissing.'
 }

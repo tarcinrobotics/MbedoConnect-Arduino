@@ -4,39 +4,134 @@
 #include "MbedoTransport.h"
 #include "MbedoSocketClient.h"
 
+namespace mbedo_ws_detail {
+static inline String base64Encode(const uint8_t* data, size_t len) {
+  static const char B64_TABLE[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  String out;
+  out.reserve(((len + 2) / 3) * 4);
+  for (size_t i = 0; i < len; i += 3) {
+    uint32_t b = static_cast<uint32_t>(data[i]) << 16;
+    if (i + 1 < len) b |= static_cast<uint32_t>(data[i + 1]) << 8;
+    if (i + 2 < len) b |= static_cast<uint32_t>(data[i + 2]);
+
+    out += B64_TABLE[(b >> 18) & 0x3F];
+    out += B64_TABLE[(b >> 12) & 0x3F];
+    out += (i + 1 < len) ? B64_TABLE[(b >> 6) & 0x3F] : '=';
+    out += (i + 2 < len) ? B64_TABLE[b & 0x3F] : '=';
+  }
+  return out;
+}
+
+static inline uint32_t rotl32(uint32_t v, uint8_t bits) {
+  return (v << bits) | (v >> (32 - bits));
+}
+
+static inline void sha1Compute(const uint8_t* input, size_t len, uint8_t outDigest[20]) {
+  uint32_t h0 = 0x67452301UL;
+  uint32_t h1 = 0xEFCDAB89UL;
+  uint32_t h2 = 0x98BADCFEUL;
+  uint32_t h3 = 0x10325476UL;
+  uint32_t h4 = 0xC3D2E1F0UL;
+
+  size_t paddedLen = ((len + 8) / 64 + 1) * 64;
+  uint8_t block[128];
+  if (paddedLen > sizeof(block)) return;
+  memset(block, 0, paddedLen);
+  memcpy(block, input, len);
+  block[len] = 0x80;
+
+  uint64_t bitLen = static_cast<uint64_t>(len) * 8ULL;
+  for (int i = 0; i < 8; i++) {
+    block[paddedLen - 1 - i] = static_cast<uint8_t>((bitLen >> (i * 8)) & 0xFF);
+  }
+
+  for (size_t offset = 0; offset < paddedLen; offset += 64) {
+    uint32_t w[80];
+    for (int i = 0; i < 16; i++) {
+      const uint8_t* p = &block[offset + i * 4];
+      w[i] = (static_cast<uint32_t>(p[0]) << 24) |
+             (static_cast<uint32_t>(p[1]) << 16) |
+             (static_cast<uint32_t>(p[2]) << 8) |
+             static_cast<uint32_t>(p[3]);
+    }
+    for (int i = 16; i < 80; i++) {
+      w[i] = rotl32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+    }
+
+    uint32_t a = h0, b = h1, c = h2, d = h3, e = h4;
+    for (int i = 0; i < 80; i++) {
+      uint32_t f = 0, k = 0;
+      if (i < 20) {
+        f = (b & c) | ((~b) & d);
+        k = 0x5A827999UL;
+      } else if (i < 40) {
+        f = b ^ c ^ d;
+        k = 0x6ED9EBA1UL;
+      } else if (i < 60) {
+        f = (b & c) | (b & d) | (c & d);
+        k = 0x8F1BBCDCUL;
+      } else {
+        f = b ^ c ^ d;
+        k = 0xCA62C1D6UL;
+      }
+      uint32_t temp = rotl32(a, 5) + f + e + k + w[i];
+      e = d;
+      d = c;
+      c = rotl32(b, 30);
+      b = a;
+      a = temp;
+    }
+
+    h0 += a;
+    h1 += b;
+    h2 += c;
+    h3 += d;
+    h4 += e;
+  }
+
+  uint32_t hs[5] = {h0, h1, h2, h3, h4};
+  for (int i = 0; i < 5; i++) {
+    outDigest[i * 4 + 0] = static_cast<uint8_t>((hs[i] >> 24) & 0xFF);
+    outDigest[i * 4 + 1] = static_cast<uint8_t>((hs[i] >> 16) & 0xFF);
+    outDigest[i * 4 + 2] = static_cast<uint8_t>((hs[i] >> 8) & 0xFF);
+    outDigest[i * 4 + 3] = static_cast<uint8_t>(hs[i] & 0xFF);
+  }
+}
+}  // namespace mbedo_ws_detail
+
 /**
- * Zero-dependency RFC 6455 WebSocket transport (ws:// and wss://) for
+ * Header-only zero-dependency RFC 6455 WebSocket transport (ws:// and wss://) for
  * real-time sub-50 ms bidirectional telemetry and Spaces/SCADA command push.
  */
 class MbedoWsTransport : public IMbedoTransport {
 public:
-  explicit MbedoWsTransport(const char* wsUrl = MBEDO_DEFAULT_WS_URL);
+  inline explicit MbedoWsTransport(const char* wsUrl = MBEDO_DEFAULT_WS_URL);
 
   const char* name() const override { return "websocket"; }
-  bool begin(const MbedoTransportConfig& config) override;
-  void end() override;
-  void loop() override;
-  bool isReady() const override;
+  inline bool begin(const MbedoTransportConfig& config) override;
+  inline void end() override;
+  inline void loop() override;
+  inline bool isReady() const override;
   bool supportsPush() const override { return true; }
   bool hasPendingPush() const override { return _rxCount > 0; }
 
-  bool sendTelemetry(
+  inline bool sendTelemetry(
     const String& payload,
     int& outStatusCode,
     String& outResponseBody
   ) override;
 
-  bool pollCommands(
+  inline bool pollCommands(
     int& outStatusCode,
     String& outResponseBody
   ) override;
 
-  void setUrl(const char* wsUrl);
-  void setPingInterval(unsigned long intervalMs);
-  void setReconnectInterval(unsigned long intervalMs);
-  void setAllowInsecure(bool allowInsecure);
-  void setWrapTelemetry(bool wrapTelemetry);
-  bool isSocketConnected();
+  inline void setUrl(const char* wsUrl);
+  inline void setPingInterval(unsigned long intervalMs);
+  inline void setReconnectInterval(unsigned long intervalMs);
+  inline void setAllowInsecure(bool allowInsecure);
+  inline void setWrapTelemetry(bool wrapTelemetry);
+  inline bool isSocketConnected();
 
 private:
   String _wsUrl;
@@ -65,10 +160,377 @@ private:
   uint8_t _rxTail;
   uint8_t _rxCount;
 
-  bool parseUrl();
-  bool connectHandshake();
-  bool sendFrame(uint8_t opcode, const uint8_t* data, size_t len);
-  void processIncomingFrames();
-  void enqueueMessage(const String& msg);
-  bool dequeueMessage(String& outMsg);
+  inline bool parseUrl();
+  inline bool connectHandshake();
+  inline bool sendFrame(uint8_t opcode, const uint8_t* data, size_t len);
+  inline void processIncomingFrames();
+  inline void enqueueMessage(const String& msg);
+  inline bool dequeueMessage(String& outMsg);
 };
+
+inline MbedoWsTransport::MbedoWsTransport(const char* wsUrl)
+  : _wsUrl(wsUrl && strlen(wsUrl) > 0 ? wsUrl : MBEDO_DEFAULT_WS_URL),
+    _port(443),
+    _useTls(true),
+    _allowInsecure(false),
+    _wrapTelemetry(false),
+    _configured(false),
+    _connected(false),
+    _rootCa(nullptr),
+    _timeoutMs(5000),
+    _pingIntervalMs(20000),
+    _reconnectIntervalMs(5000),
+    _lastPingMs(0),
+    _lastConnectAttemptMs(0),
+    _rxHead(0),
+    _rxTail(0),
+    _rxCount(0) {
+  parseUrl();
+}
+
+inline void MbedoWsTransport::setUrl(const char* wsUrl) {
+  if (wsUrl && strlen(wsUrl) > 0) {
+    _wsUrl = wsUrl;
+    parseUrl();
+    end();
+  }
+}
+
+inline void MbedoWsTransport::setPingInterval(unsigned long intervalMs) {
+  _pingIntervalMs = intervalMs;
+}
+
+inline void MbedoWsTransport::setReconnectInterval(unsigned long intervalMs) {
+  _reconnectIntervalMs = intervalMs >= 1000 ? intervalMs : 1000;
+}
+
+inline void MbedoWsTransport::setAllowInsecure(bool allowInsecure) {
+  _allowInsecure = allowInsecure;
+}
+
+inline void MbedoWsTransport::setWrapTelemetry(bool wrapTelemetry) {
+  _wrapTelemetry = wrapTelemetry;
+}
+
+inline bool MbedoWsTransport::isSocketConnected() {
+  return _connected && _socket.connected();
+}
+
+inline bool MbedoWsTransport::parseUrl() {
+  _useTls = _wsUrl.startsWith("wss://");
+  bool isPlain = _wsUrl.startsWith("ws://");
+  if (!_useTls && !isPlain) return false;
+
+  int schemeIdx = _wsUrl.indexOf("://");
+  String rest = _wsUrl.substring(schemeIdx + 3);
+  int slashIdx = rest.indexOf('/');
+  String hostPort = slashIdx >= 0 ? rest.substring(0, slashIdx) : rest;
+  _path = slashIdx >= 0 ? rest.substring(slashIdx) : "/";
+
+  _port = _useTls ? 443 : 80;
+  int colonIdx = hostPort.indexOf(':');
+  if (colonIdx >= 0) {
+    _host = hostPort.substring(0, colonIdx);
+    _port = static_cast<uint16_t>(hostPort.substring(colonIdx + 1).toInt());
+  } else {
+    _host = hostPort;
+  }
+  return _host.length() > 0;
+}
+
+inline bool MbedoWsTransport::begin(const MbedoTransportConfig& config) {
+  _clientId = config.clientId ? config.clientId : "";
+  _clientSecret = config.clientSecret ? config.clientSecret : "";
+  _rootCa = config.rootCa;
+  _timeoutMs = config.timeoutMs >= 500 ? config.timeoutMs : 500;
+  _configured = (_clientId.length() > 0 && _clientSecret.length() > 0 && parseUrl());
+  return _configured;
+}
+
+inline void MbedoWsTransport::end() {
+  if (_connected && _socket.connected()) {
+    sendFrame(0x08, nullptr, 0);
+  }
+  _socket.stop();
+  _connected = false;
+}
+
+inline bool MbedoWsTransport::isReady() const {
+  return _configured && WiFi.status() == WL_CONNECTED;
+}
+
+inline void MbedoWsTransport::enqueueMessage(const String& msg) {
+  if (_rxCount >= MBEDO_PUSH_QUEUE_SIZE) {
+    _rxHead = (_rxHead + 1) % MBEDO_PUSH_QUEUE_SIZE;
+    _rxCount--;
+  }
+  _rxQueue[_rxTail] = msg;
+  _rxTail = (_rxTail + 1) % MBEDO_PUSH_QUEUE_SIZE;
+  _rxCount++;
+}
+
+inline bool MbedoWsTransport::dequeueMessage(String& outMsg) {
+  if (_rxCount == 0) return false;
+  outMsg = _rxQueue[_rxHead];
+  _rxQueue[_rxHead] = "";
+  _rxHead = (_rxHead + 1) % MBEDO_PUSH_QUEUE_SIZE;
+  _rxCount--;
+  return true;
+}
+
+inline bool MbedoWsTransport::connectHandshake() {
+  if (!isReady()) return false;
+
+  if (!_socket.connect(_host.c_str(), _port, _useTls, _rootCa, _timeoutMs, _allowInsecure)) {
+    return false;
+  }
+
+  uint8_t nonce[16];
+  for (size_t i = 0; i < sizeof(nonce); i++) {
+    nonce[i] = static_cast<uint8_t>(random(0, 256));
+  }
+  String wsKey = mbedo_ws_detail::base64Encode(nonce, sizeof(nonce));
+
+  String req;
+  req.reserve(320);
+  req += "GET " + _path + " HTTP/1.1\r\n";
+  req += "Host: " + _host + ":" + String(_port) + "\r\n";
+  req += "Upgrade: websocket\r\n";
+  req += "Connection: Upgrade\r\n";
+  req += "Sec-WebSocket-Key: " + wsKey + "\r\n";
+  req += "Sec-WebSocket-Version: 13\r\n";
+  req += "x-client-id: " + _clientId + "\r\n";
+  req += "x-client-secret: " + _clientSecret + "\r\n\r\n";
+
+  if (!_socket.writeAll(reinterpret_cast<const uint8_t*>(req.c_str()), req.length())) {
+    _socket.stop();
+    return false;
+  }
+
+  String statusLine;
+  if (!_socket.readLine(statusLine, _timeoutMs) || statusLine.indexOf("101") < 0) {
+    _socket.stop();
+    return false;
+  }
+
+  String acceptExpected;
+  {
+    String concat = wsKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    uint8_t digest[20] = {0};
+    mbedo_ws_detail::sha1Compute(reinterpret_cast<const uint8_t*>(concat.c_str()), concat.length(), digest);
+    acceptExpected = mbedo_ws_detail::base64Encode(digest, sizeof(digest));
+  }
+
+  bool upgradeOk = false;
+  bool acceptOk = false;
+  String line;
+  while (_socket.readLine(line, _timeoutMs)) {
+    if (line.length() == 0) break;
+    String lower = line;
+    lower.toLowerCase();
+    if (lower.startsWith("upgrade:") && lower.indexOf("websocket") >= 0) {
+      upgradeOk = true;
+    } else if (lower.startsWith("sec-websocket-accept:")) {
+      String val = line.substring(strlen("sec-websocket-accept:"));
+      val.trim();
+      acceptOk = (val == acceptExpected);
+    }
+  }
+
+  if (!upgradeOk || !acceptOk) {
+    _socket.stop();
+    return false;
+  }
+
+  _connected = true;
+  _lastPingMs = millis();
+  return true;
+}
+
+inline bool MbedoWsTransport::sendFrame(uint8_t opcode, const uint8_t* data, size_t len) {
+  if (!_connected || !_socket.connected()) return false;
+
+  uint8_t header[14];
+  size_t hLen = 0;
+  header[hLen++] = static_cast<uint8_t>(0x80 | (opcode & 0x0F));
+
+  if (len <= 125) {
+    header[hLen++] = static_cast<uint8_t>(0x80 | len);
+  } else if (len <= 65535) {
+    header[hLen++] = static_cast<uint8_t>(0x80 | 126);
+    header[hLen++] = static_cast<uint8_t>((len >> 8) & 0xFF);
+    header[hLen++] = static_cast<uint8_t>(len & 0xFF);
+  } else {
+    return false;
+  }
+
+  uint8_t mask[4];
+  for (size_t i = 0; i < 4; i++) {
+    mask[i] = static_cast<uint8_t>(random(0, 256));
+    header[hLen++] = mask[i];
+  }
+
+  if (!_socket.writeAll(header, hLen)) {
+    end();
+    return false;
+  }
+
+  if (len > 0 && data) {
+    uint8_t buf[128];
+    size_t sent = 0;
+    while (sent < len) {
+      size_t chunk = len - sent;
+      if (chunk > sizeof(buf)) chunk = sizeof(buf);
+      for (size_t i = 0; i < chunk; i++) {
+        buf[i] = data[sent + i] ^ mask[(sent + i) % 4];
+      }
+      if (!_socket.writeAll(buf, chunk)) {
+        end();
+        return false;
+      }
+      sent += chunk;
+    }
+  }
+
+  return true;
+}
+
+inline void MbedoWsTransport::processIncomingFrames() {
+  while (_connected && _socket.available() >= 2) {
+    uint8_t hdr[2];
+    if (!_socket.readExact(hdr, 2, _timeoutMs)) {
+      end();
+      return;
+    }
+
+    uint8_t opcode = hdr[0] & 0x0F;
+    bool masked = (hdr[1] & 0x80) != 0;
+    uint64_t payloadLen = hdr[1] & 0x7F;
+
+    if (payloadLen == 126) {
+      uint8_t ext[2];
+      if (!_socket.readExact(ext, 2, _timeoutMs)) {
+        end();
+        return;
+      }
+      payloadLen = (static_cast<uint64_t>(ext[0]) << 8) | static_cast<uint64_t>(ext[1]);
+    } else if (payloadLen == 127) {
+      uint8_t ext[8];
+      if (!_socket.readExact(ext, 8, _timeoutMs)) {
+        end();
+        return;
+      }
+      payloadLen = 0;
+      for (int i = 0; i < 8; i++) {
+        payloadLen = (payloadLen << 8) | static_cast<uint64_t>(ext[i]);
+      }
+    }
+
+    uint8_t mask[4] = {0, 0, 0, 0};
+    if (masked && !_socket.readExact(mask, 4, _timeoutMs)) {
+      end();
+      return;
+    }
+
+    if (payloadLen > 2048) {
+      end();
+      return;
+    }
+
+    String msg;
+    if (payloadLen > 0) {
+      msg.reserve(static_cast<unsigned int>(payloadLen));
+      uint8_t buf[128];
+      size_t remaining = static_cast<size_t>(payloadLen);
+      size_t idx = 0;
+      while (remaining > 0) {
+        size_t chunk = remaining > sizeof(buf) ? sizeof(buf) : remaining;
+        if (!_socket.readExact(buf, chunk, _timeoutMs)) {
+          end();
+          return;
+        }
+        for (size_t i = 0; i < chunk; i++) {
+          uint8_t b = masked ? (buf[i] ^ mask[(idx + i) % 4]) : buf[i];
+          msg += static_cast<char>(b);
+        }
+        idx += chunk;
+        remaining -= chunk;
+      }
+    }
+
+    if (opcode == 0x08) {
+      end();
+      return;
+    } else if (opcode == 0x09) {
+      sendFrame(0x0A, reinterpret_cast<const uint8_t*>(msg.c_str()), msg.length());
+    } else if (opcode == 0x01 || opcode == 0x02) {
+      if (msg.length() > 0) {
+        enqueueMessage(msg);
+      }
+    }
+  }
+}
+
+inline void MbedoWsTransport::loop() {
+  if (!isReady()) return;
+
+  unsigned long now = millis();
+  if (!_connected || !_socket.connected()) {
+    _connected = false;
+    if (now - _lastConnectAttemptMs >= _reconnectIntervalMs) {
+      _lastConnectAttemptMs = now;
+      connectHandshake();
+    }
+    return;
+  }
+
+  processIncomingFrames();
+
+  if (_connected && _pingIntervalMs > 0 && now - _lastPingMs >= _pingIntervalMs) {
+    _lastPingMs = now;
+    sendFrame(0x09, nullptr, 0);
+  }
+}
+
+inline bool MbedoWsTransport::sendTelemetry(
+  const String& payload,
+  int& outStatusCode,
+  String& outResponseBody
+) {
+  outStatusCode = 0;
+  outResponseBody = "";
+  if (!isReady()) return false;
+
+  if (!_connected || !_socket.connected()) {
+    _connected = false;
+    if (!connectHandshake()) {
+      return false;
+    }
+  }
+
+  String frameBody = payload;
+  if (_wrapTelemetry) {
+    frameBody = "{\"type\":\"telemetry\",\"clientId\":\"" + _clientId + "\",\"data\":" + payload + "}";
+  }
+
+  if (!sendFrame(0x01, reinterpret_cast<const uint8_t*>(frameBody.c_str()), frameBody.length())) {
+    return false;
+  }
+
+  outStatusCode = 200;
+  return true;
+}
+
+inline bool MbedoWsTransport::pollCommands(
+  int& outStatusCode,
+  String& outResponseBody
+) {
+  outStatusCode = 204;
+  outResponseBody = "";
+  if (!isReady()) return false;
+
+  if (dequeueMessage(outResponseBody)) {
+    outStatusCode = 200;
+  }
+  return true;
+}

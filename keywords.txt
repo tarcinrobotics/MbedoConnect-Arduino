@@ -12,6 +12,8 @@ MbedoWsTransport	KEYWORD1
 MbedoMqttTransport	KEYWORD1
 MbedoEspNowGateway	KEYWORD1
 MbedoCanAdapter	KEYWORD1
+MbedoOta	KEYWORD1
+MbedoCaptivePortal	KEYWORD1
 
 # Methods & Functions
 begin	KEYWORD2
@@ -84,6 +86,13 @@ bindCommandBool	KEYWORD2
 bindCommandU8	KEYWORD2
 bindCommandU16	KEYWORD2
 sendFrame	KEYWORD2
+updateFromUrl	KEYWORD2
+setCommandKey	KEYWORD2
+startPortal	KEYWORD2
+stopPortal	KEYWORD2
+isPortalActive	KEYWORD2
+setAutoStartOnDisconnect	KEYWORD2
+onCredentialsSaved	KEYWORD2
 
 # Constants
 MBEDO_DEFAULT_SERVER_URL	LITERAL1

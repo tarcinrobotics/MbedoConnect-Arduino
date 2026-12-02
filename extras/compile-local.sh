@@ -3,6 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIBRARY_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+CACHE_ROOT="${TMPDIR:-/tmp}/mbedoconnect-build-cache"
 
 if ! command -v arduino-cli >/dev/null 2>&1; then
   echo "arduino-cli not found in PATH." >&2
@@ -10,55 +11,84 @@ if ! command -v arduino-cli >/dev/null 2>&1; then
 fi
 
 BOARD="${1:-all}"
+SUITE="${2:-smoke}"
 CORES_JSON="$(arduino-cli core list --format json)"
 
 compile_target() {
-  local fqbn="$1"
-  shift
+  local key="$1"
+  local fqbn="$2"
+  shift 2
   for sketch in "$@"; do
+    local name
+    name="$(basename "$sketch")"
+    local build_path="$CACHE_ROOT/$key/$name"
+    mkdir -p "$build_path"
     echo "[COMPILE] $fqbn -> $sketch"
-    arduino-cli compile --fqbn "$fqbn" --library "$LIBRARY_ROOT" "$LIBRARY_ROOT/$sketch"
+    arduino-cli compile --fqbn "$fqbn" --library "$LIBRARY_ROOT" --build-path "$build_path" --jobs 0 "$LIBRARY_ROOT/$sketch"
   done
 }
 
 compiled=0
 
 if [[ "$BOARD" == "all" || "$BOARD" == "esp32" ]] && echo "$CORES_JSON" | grep -q "esp32:esp32"; then
-  compile_target "esp32:esp32:esp32" \
-    "examples/01_QuickStart_HTTPS" \
-    "examples/02_ZeroSecret_Preferences_Provision" \
-    "examples/03_Spaces_Appliance_Control" \
-    "examples/04_Modbus_RTU_Gateway" \
-    "examples/05_Modbus_TCP_Bridge" \
-    "examples/06_WebSocket_Realtime_Control" \
-    "examples/07_MQTT_Telemetry_And_LWT" \
-    "examples/08_EspNow_Mesh_Gateway" \
-    "examples/09_CAN_Bus_Telemetry_Bridge"
-  compiled=$((compiled + 9))
+  if [[ "$SUITE" == "smoke" ]]; then
+    compile_target "esp32" "esp32:esp32:esp32" \
+      "examples/01_QuickStart_HTTPS" \
+      "extras/smoke/MbedoSmokeTest"
+    compiled=$((compiled + 2))
+  else
+    compile_target "esp32" "esp32:esp32:esp32" \
+      "examples/01_QuickStart_HTTPS" \
+      "examples/02_ZeroSecret_Preferences_Provision" \
+      "examples/03_Spaces_Appliance_Control" \
+      "examples/04_Modbus_RTU_Gateway" \
+      "examples/05_Modbus_TCP_Bridge" \
+      "examples/06_WebSocket_Realtime_Control" \
+      "examples/07_MQTT_Telemetry_And_LWT" \
+      "examples/08_EspNow_Mesh_Gateway" \
+      "examples/09_CAN_Bus_Telemetry_Bridge" \
+      "examples/10_HTTPS_OTA_And_CaptivePortal"
+    compiled=$((compiled + 10))
+  fi
 fi
 
 if [[ "$BOARD" == "all" || "$BOARD" == "esp8266" ]] && echo "$CORES_JSON" | grep -q "esp8266:esp8266"; then
-  compile_target "esp8266:esp8266:nodemcuv2" \
-    "examples/01_QuickStart_HTTPS" \
-    "examples/03_Spaces_Appliance_Control" \
-    "examples/04_Modbus_RTU_Gateway" \
-    "examples/05_Modbus_TCP_Bridge" \
-    "examples/06_WebSocket_Realtime_Control" \
-    "examples/07_MQTT_Telemetry_And_LWT" \
-    "examples/08_EspNow_Mesh_Gateway"
-  compiled=$((compiled + 7))
+  if [[ "$SUITE" == "smoke" ]]; then
+    compile_target "esp8266" "esp8266:esp8266:nodemcuv2" \
+      "examples/01_QuickStart_HTTPS" \
+      "extras/smoke/MbedoSmokeTest"
+    compiled=$((compiled + 2))
+  else
+    compile_target "esp8266" "esp8266:esp8266:nodemcuv2" \
+      "examples/01_QuickStart_HTTPS" \
+      "examples/03_Spaces_Appliance_Control" \
+      "examples/04_Modbus_RTU_Gateway" \
+      "examples/05_Modbus_TCP_Bridge" \
+      "examples/06_WebSocket_Realtime_Control" \
+      "examples/07_MQTT_Telemetry_And_LWT" \
+      "examples/08_EspNow_Mesh_Gateway" \
+      "examples/10_HTTPS_OTA_And_CaptivePortal"
+    compiled=$((compiled + 8))
+  fi
 fi
 
 if [[ "$BOARD" == "all" || "$BOARD" == "r4" ]] && echo "$CORES_JSON" | grep -q "arduino:renesas_uno"; then
-  compile_target "arduino:renesas_uno:unor4wifi" \
-    "examples/01_QuickStart_HTTPS" \
-    "examples/03_Spaces_Appliance_Control" \
-    "examples/04_Modbus_RTU_Gateway" \
-    "examples/05_Modbus_TCP_Bridge" \
-    "examples/06_WebSocket_Realtime_Control" \
-    "examples/07_MQTT_Telemetry_And_LWT" \
-    "examples/09_CAN_Bus_Telemetry_Bridge"
-  compiled=$((compiled + 7))
+  if [[ "$SUITE" == "smoke" ]]; then
+    compile_target "r4" "arduino:renesas_uno:unor4wifi" \
+      "examples/01_QuickStart_HTTPS" \
+      "extras/smoke/MbedoSmokeTest"
+    compiled=$((compiled + 2))
+  else
+    compile_target "r4" "arduino:renesas_uno:unor4wifi" \
+      "examples/01_QuickStart_HTTPS" \
+      "examples/03_Spaces_Appliance_Control" \
+      "examples/04_Modbus_RTU_Gateway" \
+      "examples/05_Modbus_TCP_Bridge" \
+      "examples/06_WebSocket_Realtime_Control" \
+      "examples/07_MQTT_Telemetry_And_LWT" \
+      "examples/09_CAN_Bus_Telemetry_Bridge"
+    compiled=$((compiled + 7))
+  fi
 fi
 
 echo "Local verification summary: $compiled compiled."

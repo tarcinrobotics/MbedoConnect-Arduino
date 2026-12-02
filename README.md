@@ -75,6 +75,8 @@ void setup() {
 - **Command ACKs**: `Mbedo.setAutoAck(true)` / `Mbedo.sendAck(requestId, true)` reports execution receipts back to Mbedo Connect.
 - **ESP-NOW Mesh Gateway (`#include <MbedoEspNow.h>`)**: Bridges ESP32/ESP8266 ESP-NOW sensor nodes and command routes cleanly to the cloud.
 - **CAN / TWAI Bus (`#include <MbedoCan.h>`)**: Native ESP32 TWAI and Arduino UNO R4 CAN frame decoding & command transmission.
+- **HTTPS OTA Updates (`#include <MbedoOta.h>`)**: TLS-verified firmware flashing from `"ota_update"` commands or `ota.updateFromUrl(...)` on ESP32 & ESP8266.
+- **Wi-Fi Captive Portal (`#include <MbedoCaptivePortal.h>`)**: SoftAP setup portal (`192.168.4.1`) with Wi-Fi scan & NVS save fallback on ESP32 & ESP8266.
 
 ### Examples Included
 - `01_QuickStart_HTTPS` — Minimal HTTPS telemetry sketch
@@ -86,26 +88,33 @@ void setup() {
 - `07_MQTT_Telemetry_And_LWT` — MQTT 3.1.1 / MQTTS QoS 1 + LWT presence
 - `08_EspNow_Mesh_Gateway` — ESP-NOW multi-node mesh gateway + offline ring buffer
 - `09_CAN_Bus_Telemetry_Bridge` — ESP32 TWAI & UNO R4 CAN bus telemetry/command bridge
+- `10_HTTPS_OTA_And_CaptivePortal` — SoftAP Wi-Fi captive portal + HTTPS OTA updates
 
 ---
 
 ## Local Compilation (Zero Cloud Minutes)
 
-All sketch compilation verification runs locally using Arduino IDE's bundled `arduino-cli` (or `arduino-cli` in `PATH`):
+All sketch compilation verification runs locally using Arduino IDE's bundled `arduino-cli` (or `arduino-cli` in `PATH`) with persistent build caching and parallel per-board jobs, or via PlatformIO (`platformio.ini`):
 
 ```powershell
-# Compile all installed board targets (ESP32, ESP8266, Arduino UNO R4 WiFi):
+# Fast smoke check (01_QuickStart_HTTPS + unified MbedoSmokeTest across all boards in parallel):
 powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1
+
+# Full regression compile across all 25 example/board combinations:
+powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -Suite full
 
 # Target a specific board or auto-install missing cores + ArduinoJson:
 powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -Board esp32
 powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -InstallMissing
+
+# Or compile with PlatformIO CLI (if installed):
+pio run
 ```
 
 On macOS/Linux:
 
 ```bash
-bash extras/compile-local.sh all
+bash extras/compile-local.sh all smoke
 ```
 
 ---

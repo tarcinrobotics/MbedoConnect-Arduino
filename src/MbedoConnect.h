@@ -14,7 +14,10 @@
 typedef void (*MbedoCommandCallback)(JsonVariantConst value);
 typedef void (*MbedoAnyCommandCallback)(JsonObjectConst commandDoc);
 
+class MbedoOta;
+
 class MbedoConnect {
+  friend class MbedoOta;
 public:
   MbedoConnect();
 

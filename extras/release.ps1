@@ -22,6 +22,8 @@ param(
   [string]$Bump = 'none',
   [ValidateSet('all', 'esp32', 'esp8266', 'r4')]
   [string]$Board = 'all',
+  [ValidateSet('smoke', 'full')]
+  [string]$Suite = 'smoke',
   [switch]$InstallMissing,
   [switch]$StrictCompile,
   [switch]$SkipCompile,
@@ -286,7 +288,7 @@ function Test-ArduinoLibraryCompliance {
   }
 
   $badArtifacts = @(Get-ChildItem -Path $Root -Recurse -File | Where-Object {
-    $_.FullName -notmatch '[\\/]\.git([\\/]|$)' -and
+    $_.FullName -notmatch '[\\/]\.(git|pio|build-cache)([\\/]|$)' -and
     $_.Extension -in '.zip', '.gz', '.tgz', '.exe', '.bin', '.elf', '.hex'
   })
   if ($badArtifacts.Count -gt 0) {
@@ -367,12 +369,12 @@ Write-Step "Version plan: current=$currentVersion -> target=$targetVersion"
 
 # Step 2: Local compilation
 if (-not $SkipCompile) {
-  Write-Step "Running local sketch compilation (Board=$Board)..."
+  Write-Step "Running local sketch compilation (Board=$Board, Suite=$Suite)..."
   $compileScript = Join-Path $ScriptDir 'compile-local.ps1'
   if (-not (Test-Path $compileScript -PathType Leaf)) {
     throw "Missing compile script: $compileScript"
   }
-  $compileArgs = @{ Board = $Board }
+  $compileArgs = @{ Board = $Board; Suite = $Suite }
   if ($InstallMissing) { $compileArgs['InstallMissing'] = $true }
   if ($StrictCompile) { $compileArgs['Strict'] = $true }
   & $compileScript @compileArgs
