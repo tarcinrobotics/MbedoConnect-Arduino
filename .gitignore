@@ -1,4 +1,5 @@
-docs/
+docs/*
+!docs/EMBEDDING_GUIDE.md
 .pio/
 .build-cache/
 push-release.ps1

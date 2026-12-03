@@ -132,6 +132,10 @@ void setup() {
 - `13_CoAP_Edge_Telemetry` — RFC 7252 CoAP over UDP edge telemetry & commands
 - `14_BLE_Provisioning` — BLE GATT Wi-Fi & NVS Flash provisioning (`MbedoBleProvisioning`)
 - `15_LoRa_Gateway_And_Node` — Sub-GHz LoRa gateway & command bridge (`MbedoLoraGateway`)
+- `16_LocalWebServer_And_SoftAP` — Existing LAN `WebServer` + `SoftAP` (`WIFI_AP_STA`) + mixed Active-LOW/HIGH relays with instant `stateDirty` sync
+
+### Embedding Into an Existing Sketch
+Already have a working Arduino sketch with sensors, relays, a local `WebServer`, or `SoftAP`? See [**docs/EMBEDDING_GUIDE.md**](docs/EMBEDDING_GUIDE.md) for step-by-step migration recipes, board startup rules, Active-LOW vs Active-HIGH relay handling, and troubleshooting.
 
 ### 4. Wired Ethernet, GSM, STM32 & USB Serial (Non-Wi-Fi Boards)
 ```cpp

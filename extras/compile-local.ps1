@@ -104,7 +104,8 @@ $targets = @(
         'examples/12_USB_Serial_Bridge',
         'examples/13_CoAP_Edge_Telemetry',
         'examples/14_BLE_Provisioning',
-        'examples/15_LoRa_Gateway_And_Node'
+        'examples/15_LoRa_Gateway_And_Node',
+        'examples/16_LocalWebServer_And_SoftAP'
       )
     }
   },
@@ -125,7 +126,8 @@ $targets = @(
         'examples/10_HTTPS_OTA_And_CaptivePortal',
         'examples/12_USB_Serial_Bridge',
         'examples/13_CoAP_Edge_Telemetry',
-        'examples/15_LoRa_Gateway_And_Node'
+        'examples/15_LoRa_Gateway_And_Node',
+        'examples/16_LocalWebServer_And_SoftAP'
       )
     }
   },
