@@ -297,6 +297,31 @@ function Test-ArduinoLibraryCompliance {
     }
   }
 
+  # 7. Embedded Root CA PEM integrity in src/MbedoConnect.cpp
+  $coreCppPath = Join-Path $Root 'src\MbedoConnect.cpp'
+  if (Test-Path $coreCppPath -PathType Leaf) {
+    $coreCppText = [System.IO.File]::ReadAllText($coreCppPath)
+    $pemMatches = [regex]::Matches($coreCppText, '-----BEGIN CERTIFICATE-----\s*([\s\S]*?)\s*-----END CERTIFICATE-----')
+    if ($pemMatches.Count -eq 0) {
+      $errors.Add('src/MbedoConnect.cpp contains no embedded PEM Root CA certificates.')
+    } else {
+      $validCerts = 0
+      foreach ($pm in $pemMatches) {
+        try {
+          $b64 = ($pm.Groups[1].Value -replace '\s+', '')
+          $der = [System.Convert]::FromBase64String($b64)
+          $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList (, [byte[]]$der)
+          if ($cert.Thumbprint) { $validCerts++ }
+        } catch {
+          $errors.Add("Corrupted embedded Root CA PEM certificate in src/MbedoConnect.cpp: $($_.Exception.Message)")
+        }
+      }
+      if ($validCerts -eq $pemMatches.Count) {
+        Write-Ok "Embedded Root CA bundle valid ($validCerts PEM certificate(s))"
+      }
+    }
+  }
+
   foreach ($w in $warnings) { Write-Warn $w }
   foreach ($e in $errors) { Write-Fail $e }
 
