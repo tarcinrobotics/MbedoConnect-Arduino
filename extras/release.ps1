@@ -308,6 +308,19 @@ function Test-ArduinoLibraryCompliance {
       $validCerts = 0
       foreach ($pm in $pemMatches) {
         try {
+          $bodyLines = @(
+            ($pm.Groups[1].Value -split "\r?\n") |
+            ForEach-Object { $_.Trim() } |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+          )
+          if ($bodyLines.Count -eq 0) {
+            throw 'Empty PEM certificate body.'
+          }
+          for ($li = 0; $li -lt ($bodyLines.Count - 1); $li++) {
+            if (($bodyLines[$li].Length % 4) -ne 0) {
+              throw "Non-final PEM Base64 line $($li + 1) has length $($bodyLines[$li].Length) (BearSSL requires multiples of 4)."
+            }
+          }
           $b64 = ($pm.Groups[1].Value -replace '\s+', '')
           $der = [System.Convert]::FromBase64String($b64)
           $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList (, [byte[]]$der)

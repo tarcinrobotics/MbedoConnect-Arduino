@@ -16,6 +16,7 @@
 #include "MbedoCoapTransport.h"
 #include "MbedoModbus.h"
 #include "MbedoLora.h"
+#include "MbedoCerts.h"
 
 namespace {
 
@@ -616,6 +617,42 @@ void testLoraNodeTransport() {
   TEST_ASSERT(irr == true);
 }
 
+void testRootCaPemQuartetAlignment() {
+  TEST_ASSERT(MBEDO_ROOT_CA_PEM != nullptr);
+  const char* p = MBEDO_ROOT_CA_PEM;
+  int certCount = 0;
+  bool inCert = false;
+  std::vector<size_t> lineLengths;
+
+  while (*p != '\0') {
+    const char* eol = std::strchr(p, '\n');
+    size_t len = eol ? static_cast<size_t>(eol - p) : std::strlen(p);
+    while (len > 0 && (p[len - 1] == '\r' || p[len - 1] == ' ' || p[len - 1] == '\t')) {
+      --len;
+    }
+    if (len == 27 && std::strncmp(p, "-----BEGIN CERTIFICATE-----", 27) == 0) {
+      TEST_ASSERT(!inCert);
+      inCert = true;
+      lineLengths.clear();
+    } else if (len == 25 && std::strncmp(p, "-----END CERTIFICATE-----", 25) == 0) {
+      TEST_ASSERT(inCert);
+      TEST_ASSERT(!lineLengths.empty());
+      for (size_t i = 0; i + 1 < lineLengths.size(); ++i) {
+        TEST_ASSERT((lineLengths[i] % 4) == 0);
+      }
+      inCert = false;
+      certCount++;
+    } else if (inCert && len > 0) {
+      lineLengths.push_back(len);
+    }
+    if (!eol) break;
+    p = eol + 1;
+  }
+
+  TEST_ASSERT(!inCert);
+  TEST_ASSERT(certCount >= 2);
+}
+
 }  // namespace
 
 int main() {
@@ -630,6 +667,7 @@ int main() {
   RUN_TEST(testMqttTransportPublishAndCommandAndAck);
   RUN_TEST(testModbusTcpMbapAndException);
   RUN_TEST(testLoraNodeTransport);
+  RUN_TEST(testRootCaPemQuartetAlignment);
 
   std::printf("\nAll %d/%d unit tests passed!\n", gTestsPassed, gTestsRun);
   return 0;
