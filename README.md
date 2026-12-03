@@ -55,12 +55,12 @@ Official lightweight C++ SDK for **Mbedo Connect** (`ESP32`, `ESP8266`, `Arduino
 ```ini
 lib_deps =
   bblanchon/ArduinoJson@^7
-  https://github.com/tarcinrobotics/MbedoConnect-Arduino.git#v1.6.0
+  https://github.com/tarcinrobotics/MbedoConnect-Arduino.git#v1.6.1
 ```
 
 ### 3. Note on Arduino IDE "Preferences"
 - *File → Preferences → Additional Boards Manager URLs* installs **hardware board cores** (ESP32, VEGA ARIES).
-- Libraries install through **Library Manager**, **Add .ZIP Library**, or `arduino-cli lib install --git-url https://github.com/tarcinrobotics/MbedoConnect-Arduino.git#v1.6.0` (with `library.enable_unsafe_install: true`).
+- Libraries install through **Library Manager**, **Add .ZIP Library**, or `arduino-cli lib install --git-url https://github.com/tarcinrobotics/MbedoConnect-Arduino.git#v1.6.1` (with `library.enable_unsafe_install: true`).
 - Inside ESP32 code, `<Preferences.h>` (NVS flash) stores your Wi-Fi password and device `client_secret` securely on-chip so zero secrets live in `.ino` files.
 
 ---
