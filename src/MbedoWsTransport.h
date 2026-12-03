@@ -134,7 +134,7 @@ public:
   inline bool isSocketConnected();
 
 #if MBEDO_HAS_BEARSSL
-  inline void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) {
+  inline void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) override {
     _socket.setTlsBufferSizes(rxBytes, txBytes);
   }
 #endif
@@ -196,6 +196,9 @@ inline MbedoWsTransport::MbedoWsTransport(const char* wsUrl)
     _rxHead(0),
     _rxTail(0),
     _rxCount(0) {
+#if MBEDO_HAS_BEARSSL && MBEDO_WIFI_IS_ESP8266
+  _socket.setTlsBufferSizes(1024, 1024);
+#endif
   parseUrl();
 }
 
@@ -555,13 +558,15 @@ inline void MbedoWsTransport::loop() {
   processIncomingFrames();
 
   if (_connected && _pingIntervalMs > 0) {
+    // Refresh now after processIncomingFrames(), since _lastRxMs may update during frame reads.
+    now = millis();
     unsigned long rxTimeoutMs = (_pingIntervalMs * 2UL) + (_pingIntervalMs / 2UL);
-    if (now - _lastRxMs >= rxTimeoutMs) {
+    if (now >= _lastRxMs && (now - _lastRxMs) >= rxTimeoutMs) {
       Serial.println(F("[MbedoWs] Ping timeout; reconnecting."));
       end();
       return;
     }
-    if (now - _lastPingMs >= _pingIntervalMs) {
+    if (now >= _lastPingMs && (now - _lastPingMs) >= _pingIntervalMs) {
       _lastPingMs = now;
       sendFrame(0x09, nullptr, 0);
     }

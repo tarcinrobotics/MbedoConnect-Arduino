@@ -202,6 +202,9 @@ void MbedoConnect::setKeepAlive(bool enabled) {
 
 void MbedoConnect::setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) {
   _defaultTransport.setTlsBufferSizes(rxBytes, txBytes);
+  if (_transport && _transport != &_defaultTransport) {
+    _transport->setTlsBufferSizes(rxBytes, txBytes);
+  }
 }
 
 void MbedoConnect::setOfflineBuffer(bool enabled, uint16_t flushIntervalMs) {

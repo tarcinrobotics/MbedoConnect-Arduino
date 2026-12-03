@@ -39,7 +39,7 @@ public:
     String& outResponseBody
   ) override;
 
-  void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes);
+  void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) override;
 
 private:
   String _clientId;

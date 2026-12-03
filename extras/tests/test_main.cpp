@@ -440,6 +440,83 @@ void testWebSocketHandshakeAndFragmentedFrame() {
   (void)remOut;
 }
 
+class MockWsHandshakeClient : public MockClient {
+public:
+  bool upgraded = false;
+  unsigned long advanceOnReadMs = 0;
+
+  size_t write(const uint8_t* buf, size_t size) override {
+    size_t wrote = MockClient::write(buf, size);
+    if (!upgraded) {
+      String req = txString();
+      int endHeaders = req.indexOf("\r\n\r\n");
+      int keyPos = req.indexOf("Sec-WebSocket-Key: ");
+      if (endHeaders >= 0 && keyPos >= 0) {
+        int keyEnd = req.indexOf("\r\n", keyPos);
+        if (keyEnd > keyPos) {
+          String key = req.substring(keyPos + 19, keyEnd);
+          key.trim();
+          String concat = key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+          uint8_t digest[20] = {0};
+          mbedo_ws_detail::sha1Compute(
+            reinterpret_cast<const uint8_t*>(concat.c_str()), concat.length(), digest);
+          String accept = mbedo_ws_detail::base64Encode(digest, sizeof(digest));
+          String resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ";
+          resp += accept;
+          resp += "\r\n\r\n";
+          pushRxStr(resp.c_str());
+          upgraded = true;
+        }
+      }
+    }
+    return wrote;
+  }
+
+  int read(uint8_t* buf, size_t size) override {
+    if (upgraded && advanceOnReadMs > 0 && !rx.empty()) {
+      mbedoMockAdvanceMillis(advanceOnReadMs);
+    }
+    return MockClient::read(buf, size);
+  }
+};
+
+void testWebSocketRxDoesNotUnderflowPingTimeout() {
+  MockWsHandshakeClient sock;
+  MbedoWsTransport ws("ws://127.0.0.1:8080/api/v1/ws");
+  ws.setPingInterval(20000);
+
+  MbedoConnect client;
+  client.setClient(&sock, false);
+  client.setTransport(&ws);
+  TEST_ASSERT(client.beginNoWiFi("ws_dev", "ws_sec"));
+
+  static bool light1 = false;
+  client.onCommand("light1", [](JsonVariantConst v) {
+    light1 = MbedoConnect::isOn(v);
+  });
+
+  // First loop connects the WebSocket via HTTP 101 upgrade
+  mbedoMockAdvanceMillis(6000);
+  client.run();
+  TEST_ASSERT(ws.isSocketConnected());
+
+  // Push a server -> client unmasked WebSocket text frame: {"light1":"ON"}
+  const char* jsonCmd = "{\"light1\":\"ON\"}";
+  size_t payloadLen = std::strlen(jsonCmd);
+  std::vector<uint8_t> frame;
+  frame.push_back(0x81);  // FIN + text opcode
+  frame.push_back(static_cast<uint8_t>(payloadLen));
+  for (size_t i = 0; i < payloadLen; i++) {
+    frame.push_back(static_cast<uint8_t>(jsonCmd[i]));
+  }
+  sock.pushRx(frame.data(), frame.size());
+  sock.advanceOnReadMs = 5;  // Reading frame advances millis() past entry `now`
+
+  client.run();
+  TEST_ASSERT(light1 == true);
+  TEST_ASSERT(ws.isSocketConnected());
+}
+
 void testCoapTransportConfirmable() {
   MockUdp udp;
   udp.autoEchoCoapAck = true;
@@ -662,6 +739,7 @@ int main() {
   RUN_TEST(testHttpTransportViaClientEarlyStop);
   RUN_TEST(testModbusRtuCrcAndFloatDecoding);
   RUN_TEST(testWebSocketHandshakeAndFragmentedFrame);
+  RUN_TEST(testWebSocketRxDoesNotUnderflowPingTimeout);
   RUN_TEST(testCoapTransportConfirmable);
   RUN_TEST(testLoraAtLinkGatewayAndNodeTransport);
   RUN_TEST(testMqttTransportPublishAndCommandAndAck);
