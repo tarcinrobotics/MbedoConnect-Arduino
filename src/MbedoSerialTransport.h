@@ -22,6 +22,7 @@ public:
   inline bool isReady() const override;
   bool supportsPush() const override { return true; }
   bool hasPendingPush() const override { return _rxCount > 0; }
+  bool managesOwnLink() const override { return true; }
 
   inline bool sendTelemetry(
     const String& payload,
@@ -39,6 +40,7 @@ public:
 private:
   Stream* _port;
   bool _configured;
+  bool _rxOverflow;
   String _rxLine;
 
   String _rxQueue[MBEDO_PUSH_QUEUE_SIZE];
@@ -53,6 +55,7 @@ private:
 inline MbedoSerialTransport::MbedoSerialTransport(Stream& port)
   : _port(&port),
     _configured(false),
+    _rxOverflow(false),
     _rxHead(0),
     _rxTail(0),
     _rxCount(0) {
@@ -71,6 +74,7 @@ inline bool MbedoSerialTransport::begin(const MbedoTransportConfig& config) {
 
 inline void MbedoSerialTransport::end() {
   _rxLine = "";
+  _rxOverflow = false;
 }
 
 inline bool MbedoSerialTransport::isReady() const {
@@ -104,15 +108,21 @@ inline void MbedoSerialTransport::loop() {
     if (c < 0) break;
     if (c == '\r') continue;
     if (c == '\n') {
-      _rxLine.trim();
-      if (_rxLine.startsWith("{") && _rxLine.endsWith("}")) {
-        enqueueMessage(_rxLine);
+      if (!_rxOverflow) {
+        _rxLine.trim();
+        if (_rxLine.startsWith(F("{")) && _rxLine.endsWith(F("}"))) {
+          enqueueMessage(_rxLine);
+        }
       }
       _rxLine = "";
+      _rxOverflow = false;
       continue;
     }
+    if (_rxOverflow) continue;
     if (_rxLine.length() < 384) {
       _rxLine += static_cast<char>(c);
+    } else {
+      _rxOverflow = true;
     }
   }
 }

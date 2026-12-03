@@ -29,11 +29,14 @@ Official lightweight C++ SDK for **Mbedo Connect** (`ESP32`, `ESP8266`, `Arduino
 | HTTPS / HTTP Telemetry & Commands (`MbedoConnect.h`) | Yes | Yes | Yes | Yes | EthernetClient |
 | WebSocket `wss://` / `ws://` (`MbedoWsTransport.h`) | Yes | Yes | Yes | Yes | EthernetClient |
 | MQTT 3.1.1 / MQTTS + LWT (`MbedoMqttTransport.h`) | Yes | Yes | Yes | Yes | EthernetClient |
+| CoAP / UDP Edge (`MbedoCoapTransport.h`) | Yes | Yes | Yes | Yes | EthernetUDP |
 | USB-C / UART WebSerial Bridge (`MbedoSerialTransport.h`) | Yes | Yes | Yes | Yes | Yes |
 | Modbus RTU & TCP (`MbedoModbus.h`) | Yes | Yes | Yes | Yes | Yes (Custom Client) |
+| LoRa / LoRaWAN Gateway & Node (`MbedoLora.h`) | Yes | Yes | Yes | Yes | Yes |
 | Offline Ring Buffer & Command ACK | Yes | Yes | Yes | Yes | Scaled |
 | HTTPS OTA Updates (`MbedoOta.h`) | Yes | Yes | — | — | — |
 | SoftAP Captive Portal (`MbedoCaptivePortal.h`) | Yes | Yes | — | — | — |
+| BLE GATT Provisioning (`MbedoBleProvisioning.h`) | Yes | — | — | ArduinoBLE | — |
 | ESP-NOW Mesh Gateway (`MbedoEspNow.h`) | Yes | Yes | — | — | — |
 | CAN / TWAI Bus Bridge (`MbedoCan.h`) | Yes | — | — | R4 | — |
 | NVS Flash & WebSerial Provisioning (`Preferences.h`) | Yes | — | — | — | — |
@@ -70,6 +73,8 @@ lib_deps =
 - **HTTPS + Keep-Alive (Default)**: Reuses TLS/TCP sockets on ESP32 & ESP8266 (`Mbedo.setKeepAlive(true)`).
 - **WebSocket Push (`#include <MbedoWsTransport.h>`)**: Full-duplex `ws://` / `wss://` on port 443 with sub-50 ms command push (`Mbedo.setTransport(&ws)`).
 - **MQTT 3.1.1 / MQTTS (`#include <MbedoMqttTransport.h>`)**: QoS 1 publish/subscribe, keep-alive, and retained `"online"` / `"offline"` LWT status (`Mbedo.setTransport(&mqtt)`).
+- **CoAP / UDP (`#include <MbedoCoapTransport.h>`)**: Lightweight RFC 7252 Confirmable/Non-Confirmable CoAP over `WiFiUDP` or `EthernetUDP` (`Mbedo.setTransport(&coap)`).
+- **LoRa / LoRaWAN (`#include <MbedoLora.h>`)**: Zero-dependency AT-command LoRa (`RYLR998` / `LoRa-E5`), optional `<LoRa.h>` SPI, or RadioLib callbacks via `MbedoLoraGateway` & `MbedoLoraTransport`.
 
 ```cpp
 #include <MbedoConnect.h>
@@ -108,6 +113,8 @@ void setup() {
 - **CAN / TWAI Bus (`#include <MbedoCan.h>`)**: Native ESP32 TWAI and Arduino UNO R4 CAN frame decoding & command transmission.
 - **HTTPS OTA Updates (`#include <MbedoOta.h>`)**: TLS-verified firmware flashing from `"ota_update"` commands or `ota.updateFromUrl(...)` on ESP32 & ESP8266.
 - **Wi-Fi Captive Portal (`#include <MbedoCaptivePortal.h>`)**: SoftAP setup portal (`192.168.4.1`) with Wi-Fi scan & NVS save fallback on ESP32 & ESP8266.
+- **BLE GATT Provisioning (`#include <MbedoBleProvisioning.h>`)**: Zero-secret Bluetooth Low Energy Wi-Fi & device credential provisioning on ESP32 & `ArduinoBLE` boards.
+- **LoRa Field Gateway & Node (`#include <MbedoLora.h>`)**: Sub-GHz telemetry aggregation with RSSI/SNR metrics and downlink command routing.
 
 ### Examples Included
 - `01_QuickStart_HTTPS` — Minimal HTTPS telemetry sketch
@@ -122,6 +129,9 @@ void setup() {
 - `10_HTTPS_OTA_And_CaptivePortal` — SoftAP Wi-Fi captive portal + HTTPS OTA updates
 - `11_Ethernet_W5500_And_STM32` — Wired W5100/W5500 Ethernet via `Mbedo.setClient(&eth)` & `Mbedo.setLinkCheck(...)`
 - `12_USB_Serial_Bridge` — Zero-Wi-Fi USB-C / UART WebSerial bridge via `#define MBEDO_NO_WIFI 1` & `MbedoSerialTransport`
+- `13_CoAP_Edge_Telemetry` — RFC 7252 CoAP over UDP edge telemetry & commands
+- `14_BLE_Provisioning` — BLE GATT Wi-Fi & NVS Flash provisioning (`MbedoBleProvisioning`)
+- `15_LoRa_Gateway_And_Node` — Sub-GHz LoRa gateway & command bridge (`MbedoLoraGateway`)
 
 ### 4. Wired Ethernet, GSM, STM32 & USB Serial (Non-Wi-Fi Boards)
 ```cpp
@@ -154,6 +164,9 @@ powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -Suite full
 # Target a specific board (esp32, esp8266, r4, avr, rp2040, samd, stm32) or auto-install missing cores:
 powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -Board avr
 powershell -ExecutionPolicy Bypass -File extras/compile-local.ps1 -InstallMissing
+
+# Run host-native C++ unit tests (MSVC or g++):
+powershell -ExecutionPolicy Bypass -File extras/run-tests.ps1
 
 # Or compile with PlatformIO CLI (if installed):
 pio run

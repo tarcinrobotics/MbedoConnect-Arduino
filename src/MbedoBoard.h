@@ -25,7 +25,7 @@
   #define MBEDO_NO_WIFI 0
 #endif
 
-#if MBEDO_NO_WIFI
+#if MBEDO_NO_WIFI || defined(MBEDO_COMPILING_CORE_CPP)
   #define MBEDO_HAS_WIFI 0
 #elif defined(ESP32)
   #define MBEDO_HAS_WIFI 1
@@ -116,11 +116,149 @@
 #endif
 
 typedef bool (*MbedoLinkReadyCallback)();
+typedef bool (*MbedoClientExecFn)(Client* client, void* ctx);
+
+/**
+ * Runtime Wi-Fi dispatch table registered by the sketch translation unit when
+ * MBEDO_HAS_WIFI is active. Allows core .cpp units to avoid forcing external Wi-Fi
+ * headers (such as WiFiNINA.h on SAMD) when a sketch sets #define MBEDO_NO_WIFI 1.
+ */
+struct MbedoWifiOps {
+  bool (*isConnected)();
+  long (*rssi)();
+  int (*statusCode)();
+  void (*begin)(const char* ssid, const char* pass);
+  void (*reconnect)(const char* ssid, const char* pass);
+  void (*printLocalIp)();
+  bool (*needsNtpSync)();
+  void (*kickNtp)();
+  bool (*withHttpClient)(bool useHttps, MbedoClientExecFn execFn, void* ctx);
+};
+
+extern const MbedoWifiOps* mbedoGetWifiOps();
+extern void mbedoRegisterWifiOps(const MbedoWifiOps* ops);
 
 inline bool mbedoCheckDefaultLinkReady() {
+  const MbedoWifiOps* ops = mbedoGetWifiOps();
+  if (ops && ops->isConnected) {
+    return ops->isConnected();
+  }
 #if MBEDO_HAS_WIFI
   return WiFi.status() == WL_CONNECTED;
 #else
   return true;
 #endif
 }
+
+#if MBEDO_HAS_WIFI && !defined(MBEDO_COMPILING_CORE_CPP)
+namespace mbedo_board_detail {
+inline bool wifiIsConnected() {
+  return WiFi.status() == WL_CONNECTED;
+}
+
+inline long wifiRssi() {
+  return WiFi.RSSI();
+}
+
+inline int wifiStatusCode() {
+  return static_cast<int>(WiFi.status());
+}
+
+inline void wifiBegin(const char* ssid, const char* pass) {
+#if defined(WL_NO_MODULE)
+  if (WiFi.status() == WL_NO_MODULE) {
+    Serial.println(F("[MbedoConnect] Wi-Fi module not detected (WL_NO_MODULE)."));
+    return;
+  }
+#endif
+#if MBEDO_WIFI_IS_ESP32 || MBEDO_WIFI_IS_ESP8266
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+#elif MBEDO_WIFI_IS_RP2040
+  WiFi.mode(WIFI_STA);
+#endif
+#if MBEDO_WIFI_IS_ESP8266
+  if (WiFi.status() != WL_CONNECTED) {
+    WiFi.disconnect(false);
+    delay(50);
+  }
+#endif
+  WiFi.begin(ssid, pass);
+}
+
+inline void wifiReconnect(const char* ssid, const char* pass) {
+#if MBEDO_WIFI_IS_ESP32
+  (void)ssid;
+  (void)pass;
+  WiFi.reconnect();
+#else
+  WiFi.begin(ssid, pass);
+#endif
+}
+
+inline void wifiPrintLocalIp() {
+  Serial.print(WiFi.localIP());
+}
+
+inline bool wifiNeedsNtpSync() {
+#if MBEDO_HAS_BEARSSL
+  return time(nullptr) < 1700000000L;
+#else
+  return false;
+#endif
+}
+
+inline void wifiKickNtp() {
+#if MBEDO_HAS_BEARSSL
+  #if MBEDO_WIFI_IS_RP2040
+  NTP.begin("pool.ntp.org", "time.google.com");
+  #else
+  configTime(0, 0, "pool.ntp.org", "time.google.com", "time.nist.gov");
+  #endif
+#endif
+}
+
+inline bool wifiWithHttpClient(bool useHttps, MbedoClientExecFn execFn, void* ctx) {
+#if MBEDO_HAS_NATIVE_HTTPCLIENT
+  (void)useHttps;
+  (void)execFn;
+  (void)ctx;
+  return false;
+#elif MBEDO_HAS_SSL_CLIENT
+  if (useHttps) {
+    WiFiSSLClient sslClient;
+    return execFn(&sslClient, ctx);
+  }
+  WiFiClient plainClient;
+  return execFn(&plainClient, ctx);
+#else
+  if (useHttps) {
+    Serial.println(F("[MbedoHttp] Wi-Fi backend has no native TLS; configure http:// URL or inject SSL Client."));
+    return false;
+  }
+  WiFiClient plainClient;
+  return execFn(&plainClient, ctx);
+#endif
+}
+
+struct WifiOpsAutoReg {
+  WifiOpsAutoReg() {
+    static const MbedoWifiOps ops = {
+      wifiIsConnected,
+      wifiRssi,
+      wifiStatusCode,
+      wifiBegin,
+      wifiReconnect,
+      wifiPrintLocalIp,
+      wifiNeedsNtpSync,
+      wifiKickNtp,
+      wifiWithHttpClient
+    };
+    mbedoRegisterWifiOps(&ops);
+  }
+};
+
+static WifiOpsAutoReg gWifiOpsAutoReg;
+}  // namespace mbedo_board_detail
+#endif

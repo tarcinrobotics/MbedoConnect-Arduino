@@ -130,7 +130,7 @@ inline bool MbedoCaptivePortal::startPortal() {
     : WiFi.softAP(_apSsid.c_str());
 
   if (!apOk) {
-    Serial.println("[MbedoPortal] Failed to start SoftAP.");
+    Serial.println(F("[MbedoPortal] Failed to start SoftAP."));
     return false;
   }
 
@@ -147,9 +147,9 @@ inline bool MbedoCaptivePortal::startPortal() {
   _active = true;
   _stopScheduledMs = 0;
 
-  Serial.print("[MbedoPortal] Captive portal active -> SSID: ");
+  Serial.print(F("[MbedoPortal] Captive portal active -> SSID: "));
   Serial.print(_apSsid);
-  Serial.println(" (http://192.168.4.1)");
+  Serial.println(F(" (http://192.168.4.1)"));
   return true;
 }
 
@@ -169,7 +169,7 @@ inline void MbedoCaptivePortal::stopPortal() {
   WiFi.mode(WIFI_STA);
   _active = false;
   _stopScheduledMs = 0;
-  Serial.println("[MbedoPortal] Captive portal stopped.");
+  Serial.println(F("[MbedoPortal] Captive portal stopped."));
 }
 
 inline void MbedoCaptivePortal::handleRoot() {
@@ -220,16 +220,23 @@ inline void MbedoCaptivePortal::handleRedirect() {
 inline void MbedoCaptivePortal::handleScan() {
   if (!_web) return;
   int n = WiFi.scanNetworks();
-  String json = "[";
+  String json;
+  json.reserve(n > 0 ? static_cast<unsigned int>(n) * 48U + 4U : 4U);
+  json += '[';
   for (int i = 0; i < n; i++) {
-    if (i > 0) json += ",";
+    if (i > 0) json += ',';
     String ssid = WiFi.SSID(i);
-    ssid.replace("\"", "\\\"");
-    json += "{\"ssid\":\"" + ssid + "\",\"rssi\":" + String(WiFi.RSSI(i)) + "}";
+    ssid.replace(F("\\"), F("\\\\"));
+    ssid.replace(F("\""), F("\\\""));
+    json += F("{\"ssid\":\"");
+    json += ssid;
+    json += F("\",\"rssi\":");
+    json += WiFi.RSSI(i);
+    json += '}';
   }
-  json += "]";
+  json += ']';
   WiFi.scanDelete();
-  _web->send(200, "application/json", json);
+  _web->send(200, F("application/json"), json);
 }
 
 inline void MbedoCaptivePortal::handleSave() {

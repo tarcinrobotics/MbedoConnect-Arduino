@@ -1,5 +1,20 @@
+#define MBEDO_COMPILING_CORE_CPP 1
 #include "MbedoConnect.h"
 #include "MbedoCerts.h"
+
+namespace {
+const MbedoWifiOps* gMbedoWifiOps = nullptr;
+}  // namespace
+
+const MbedoWifiOps* mbedoGetWifiOps() {
+  return gMbedoWifiOps;
+}
+
+void mbedoRegisterWifiOps(const MbedoWifiOps* ops) {
+  if (ops) {
+    gMbedoWifiOps = ops;
+  }
+}
 
 const char MBEDO_ROOT_CA_PEM[] PROGMEM = R"EOF(
 -----BEGIN CERTIFICATE-----
@@ -55,6 +70,7 @@ MbedoConnect::MbedoConnect()
     _lastEveryTickMs(0),
     _pollIntervalMs(0),
     _lastPollMs(0),
+    _lastStatusCode(0),
     _credentialsReady(false),
     _keepAlive(MBEDO_DEFAULT_KEEP_ALIVE != 0),
     _autoAck(false),
@@ -90,11 +106,18 @@ bool MbedoConnect::isOn(JsonVariantConst value) {
 }
 
 void MbedoConnect::deriveCommandsUrl() {
-  int idx = _serverUrl.indexOf("/api/v1/telemetry");
+  int idx = _serverUrl.indexOf(F("/api/v1/telemetry"));
   if (idx >= 0) {
     String base = _serverUrl.substring(0, idx);
-    _commandsUrl = base + "/api/v1/commands/pending";
-    _ackUrl = base + "/api/v1/commands/ack";
+    _commandsUrl = "";
+    _commandsUrl.reserve(base.length() + 24);
+    _commandsUrl += base;
+    _commandsUrl += F("/api/v1/commands/pending");
+
+    _ackUrl = "";
+    _ackUrl.reserve(base.length() + 20);
+    _ackUrl += base;
+    _ackUrl += F("/api/v1/commands/ack");
   } else {
     _commandsUrl = MBEDO_DEFAULT_COMMANDS_URL;
     _ackUrl = MBEDO_DEFAULT_ACK_URL;
@@ -168,6 +191,10 @@ void MbedoConnect::setKeepAlive(bool enabled) {
   if (_credentialsReady) {
     configureTransport();
   }
+}
+
+void MbedoConnect::setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes) {
+  _defaultTransport.setTlsBufferSizes(rxBytes, txBytes);
 }
 
 void MbedoConnect::setOfflineBuffer(bool enabled, uint16_t flushIntervalMs) {
@@ -257,6 +284,14 @@ void MbedoConnect::setSendTimeout(uint16_t timeoutMs) {
   }
 }
 
+void MbedoConnect::setWiFiRetryInterval(unsigned long intervalMs) {
+  _wifiRetryIntervalMs = intervalMs >= 1000 ? intervalMs : 1000;
+}
+
+int MbedoConnect::getLastStatusCode() const {
+  return _lastStatusCode;
+}
+
 void MbedoConnect::setPollInterval(unsigned long intervalMs) {
   _pollIntervalMs = intervalMs;
 }
@@ -264,7 +299,9 @@ void MbedoConnect::setPollInterval(unsigned long intervalMs) {
 bool MbedoConnect::isConnected() const {
   if (_linkCheck) return _linkCheck();
   if (_customClient) return true;
-  if (_transport && strcmp(_transport->name(), "serial") == 0) return true;
+  if (_transport && (_transport->managesOwnLink() || strcmp(_transport->name(), "serial") == 0)) {
+    return _transport->isReady();
+  }
   return mbedoCheckDefaultLinkReady();
 }
 
@@ -302,11 +339,11 @@ bool MbedoConnect::begin(
   const char* wifiPassword,
   const char* serverUrl
 ) {
-#if !MBEDO_HAS_WIFI
-  (void)wifiSsid;
-  (void)wifiPassword;
-  return beginNoWiFi(clientId, clientSecret, serverUrl);
-#else
+  if (!mbedoGetWifiOps()) {
+    (void)wifiSsid;
+    (void)wifiPassword;
+    return beginNoWiFi(clientId, clientSecret, serverUrl);
+  }
   _clientId = clientId ? clientId : "";
   _clientSecret = clientSecret ? clientSecret : "";
   _wifiSsid = wifiSsid ? wifiSsid : "";
@@ -327,7 +364,6 @@ bool MbedoConnect::begin(
     Serial.println(F("[MbedoConnect] Warning: missing credentials."));
   }
   return _credentialsReady;
-#endif
 }
 
 #if defined(ESP32)
@@ -402,123 +438,104 @@ void MbedoConnect::clearCredentials() {
 }
 #endif
 
-#if MBEDO_HAS_BEARSSL
-static void mbedoKickNtpSync() {
-#if MBEDO_WIFI_IS_RP2040
-  NTP.begin("pool.ntp.org", "time.google.com");
-#else
-  configTime(0, 0, "pool.ntp.org", "time.google.com", "time.nist.gov");
-#endif
-}
-#endif
-
 void MbedoConnect::connectWiFi() {
-#if MBEDO_HAS_WIFI
-  if (_wifiSsid.length() == 0 || _customClient != nullptr) return;
+  const MbedoWifiOps* wifiOps = mbedoGetWifiOps();
+  if (!wifiOps || _wifiSsid.length() == 0 || _customClient != nullptr) return;
 
-#if defined(WL_NO_MODULE)
-  if (WiFi.status() == WL_NO_MODULE) {
-    Serial.println(F("[MbedoConnect] Wi-Fi module not detected (WL_NO_MODULE)."));
-    _lastWiFiRetryMs = millis();
-    return;
-  }
-#endif
-
-#if MBEDO_WIFI_IS_ESP32 || MBEDO_WIFI_IS_ESP8266
-  WiFi.persistent(false);
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
-#elif MBEDO_WIFI_IS_RP2040
-  WiFi.mode(WIFI_STA);
-#endif
-#if MBEDO_WIFI_IS_ESP8266
-  if (WiFi.status() != WL_CONNECTED) {
-    WiFi.disconnect(false);
-    delay(50);
-  }
-#endif
-  WiFi.begin(_wifiSsid.c_str(), _wifiPassword.c_str());
+  wifiOps->begin(_wifiSsid.c_str(), _wifiPassword.c_str());
 
   Serial.print(F("[MbedoConnect] Connecting WiFi"));
   unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) {
+  while (!wifiOps->isConnected() && millis() - start < 20000) {
     delay(250);
     yield();
     Serial.print(F("."));
   }
   _lastWiFiRetryMs = millis();
 
-  if (WiFi.status() == WL_CONNECTED) {
+  if (wifiOps->isConnected()) {
     Serial.print(F("\n[MbedoConnect] Online ("));
-    Serial.print(WiFi.localIP());
+    if (wifiOps->printLocalIp) wifiOps->printLocalIp();
     Serial.print(F(") -> "));
     Serial.println(_clientId);
-#if MBEDO_HAS_BEARSSL
-    // BearSSL X.509 certificate verification requires valid system epoch time (Nov 2023+)
-    if (time(nullptr) < 1700000000L) {
+    if (wifiOps->needsNtpSync && wifiOps->needsNtpSync()) {
       Serial.print(F("[MbedoConnect] Syncing NTP clock"));
-      mbedoKickNtpSync();
+      if (wifiOps->kickNtp) wifiOps->kickNtp();
       unsigned long ntpWait = millis();
-      while (time(nullptr) < 1700000000L && millis() - ntpWait < 8000) {
+      while (wifiOps->needsNtpSync() && millis() - ntpWait < 8000) {
         delay(150);
         yield();
       }
-      if (time(nullptr) >= 1700000000L) {
+      if (!wifiOps->needsNtpSync()) {
         Serial.println(F(" OK"));
       } else {
         Serial.println(F(" pending (will finish in background)"));
       }
     }
-#endif
   } else {
     Serial.print(F("\n[MbedoConnect] WiFi pending (status="));
-    Serial.print(static_cast<int>(WiFi.status()));
+    Serial.print(wifiOps->statusCode ? wifiOps->statusCode() : -1);
     Serial.println(F("); will retry cleanly in run()."));
   }
-#endif
 }
 
 void MbedoConnect::processSerialProvisioning() {
 #if defined(ESP32)
-  if (!Serial.available()) return;
-
-  String line = Serial.readStringUntil('\n');
-  line.trim();
-  if (line.length() == 0) return;
-
-  if (line == "MBEDO_CLEAR_PREFS") {
-    clearCredentials();
+  // Do not consume Serial bytes when Serial itself is the active telemetry/command transport.
+  if (_transport && (strcmp(_transport->name(), "serial") == 0 || _transport->managesOwnLink())) {
     return;
   }
 
-  if (line.startsWith("MBEDO_PROVISION:")) {
-    String jsonPart = line.substring(strlen("MBEDO_PROVISION:"));
+  while (Serial.available() > 0) {
+    int ch = Serial.read();
+    if (ch < 0) break;
+    if (ch == '\r') continue;
+    if (ch != '\n') {
+      if (_serialProvBuf.length() < 384) {
+        _serialProvBuf += static_cast<char>(ch);
+      }
+      continue;
+    }
+
+    String line = _serialProvBuf;
+    _serialProvBuf = "";
+    line.trim();
+    if (line.length() == 0) continue;
+
+    if (line == F("MBEDO_CLEAR_PREFS")) {
+      clearCredentials();
+      continue;
+    }
+
+    if (line.startsWith(F("MBEDO_PROVISION:"))) {
+      String jsonPart = line.substring(strlen("MBEDO_PROVISION:"));
 #if ARDUINOJSON_VERSION_MAJOR >= 7
-    JsonDocument doc;
+      JsonDocument doc;
 #else
-    StaticJsonDocument<512> doc;
+      StaticJsonDocument<512> doc;
 #endif
-    DeserializationError err = deserializeJson(doc, jsonPart);
-    if (err) {
-      Serial.print(F("[MbedoConnect] Invalid provision JSON: "));
-      Serial.println(err.c_str());
-      return;
-    }
+      DeserializationError err = deserializeJson(doc, jsonPart);
+      if (err) {
+        Serial.print(F("[MbedoConnect] Invalid provision JSON: "));
+        Serial.println(err.c_str());
+        continue;
+      }
 
-    const char* id = doc["id"] | doc["clientId"] | "";
-    const char* secret = doc["secret"] | doc["clientSecret"] | "";
-    const char* ssid = doc["ssid"] | "";
-    const char* pass = doc["pass"] | doc["password"] | "";
-    const char* url = doc["serverUrl"] | "";
+      const char* id = doc["id"] | doc["clientId"] | "";
+      const char* secret = doc["secret"] | doc["clientSecret"] | "";
+      const char* ssid = doc["ssid"] | "";
+      const char* pass = doc["pass"] | doc["password"] | "";
+      const char* url = doc["serverUrl"] | "";
 
-    if (strlen(id) == 0 || strlen(secret) == 0 || strlen(ssid) == 0) {
-      Serial.println(F("[MbedoConnect] Provision payload must include id, secret, and ssid."));
-      return;
-    }
+      if (strlen(id) == 0 || strlen(secret) == 0 || strlen(ssid) == 0) {
+        Serial.println(F("[MbedoConnect] Provision payload must include id, secret, and ssid."));
+        continue;
+      }
 
-    if (saveCredentials(id, secret, ssid, pass, strlen(url) > 0 ? url : nullptr)) {
-      Serial.println(F("[MbedoConnect] Saved credentials to NVS flash. Connecting..."));
-      beginFromPreferences(_nvsNamespace.c_str());
+      if (saveCredentials(id, secret, ssid, pass, strlen(url) > 0 ? url : nullptr)) {
+        Serial.println(F("[MbedoConnect] Saved credentials to NVS flash. Connecting..."));
+        beginFromPreferences(_nvsNamespace.c_str());
+      }
     }
   }
 #endif
@@ -528,29 +545,24 @@ void MbedoConnect::run() {
   processSerialProvisioning();
 
   unsigned long now = millis();
-#if MBEDO_HAS_WIFI
-  if (_credentialsReady && !_customClient && _wifiSsid.length() > 0 &&
-      WiFi.status() != WL_CONNECTED && now - _lastWiFiRetryMs >= _wifiRetryIntervalMs) {
+  const MbedoWifiOps* wifiOps = mbedoGetWifiOps();
+  if (wifiOps && _credentialsReady && !_customClient && _wifiSsid.length() > 0 &&
+      !wifiOps->isConnected() && now - _lastWiFiRetryMs >= _wifiRetryIntervalMs) {
     _lastWiFiRetryMs = now;
     Serial.println(F("[MbedoConnect] Reconnecting WiFi..."));
-#if MBEDO_WIFI_IS_ESP32
-    WiFi.reconnect();
-#else
-    WiFi.begin(_wifiSsid.c_str(), _wifiPassword.c_str());
-#endif
+    if (wifiOps->reconnect) {
+      wifiOps->reconnect(_wifiSsid.c_str(), _wifiPassword.c_str());
+    }
   }
-#endif
 
   if (_credentialsReady && isConnected() && _transport) {
-#if MBEDO_HAS_BEARSSL
-    if (!_customClient && time(nullptr) < 1700000000L) {
+    if (wifiOps && !_customClient && wifiOps->needsNtpSync && wifiOps->needsNtpSync()) {
       static unsigned long lastNtpKickMs = 0;
       if (lastNtpKickMs == 0 || now - lastNtpKickMs >= 15000UL) {
         lastNtpKickMs = now;
-        mbedoKickNtpSync();
+        if (wifiOps->kickNtp) wifiOps->kickNtp();
       }
     }
-#endif
     _transport->loop();
     while (_transport->hasPendingPush()) {
       if (!pollCommands()) break;
@@ -742,7 +754,9 @@ void MbedoConnect::flushOfflineBuffer() {
 
   int code = 0;
   String response;
-  if (!_transport->sendTelemetry(_offlineQueue[_offlineHead], code, response)) {
+  bool ok = _transport->sendTelemetry(_offlineQueue[_offlineHead], code, response);
+  _lastStatusCode = code;
+  if (!ok) {
     return;
   }
   if (code >= 200 && code < 300) {
@@ -765,21 +779,23 @@ bool MbedoConnect::send() {
   }
 
   bool online = (isConnected() && _transport && _transport->isReady());
-#if MBEDO_HAS_WIFI
-  _telemetryDoc["rssi"] = (online && !_customClient && strcmp(_transport->name(), "serial") != 0) ? WiFi.RSSI() : 0;
-#else
-  _telemetryDoc["rssi"] = 0;
-#endif
+  const MbedoWifiOps* wifiOps = mbedoGetWifiOps();
+  bool wifiActive = (online && wifiOps && !_customClient &&
+                     !(_transport && (_transport->managesOwnLink() || strcmp(_transport->name(), "serial") == 0)) &&
+                     wifiOps->isConnected && wifiOps->isConnected());
+  _telemetryDoc["rssi"] = (wifiActive && wifiOps->rssi) ? wifiOps->rssi() : 0;
   _telemetryDoc["uptime"] = millis() / 1000;
 
   if (online) {
     String body;
-    body.reserve(measureJson(_telemetryDoc) + 1);
+    body.reserve(static_cast<unsigned int>(measureJson(_telemetryDoc) + 1));
     serializeJson(_telemetryDoc, body);
 
     int code = 0;
     String response;
-    if (_transport->sendTelemetry(body, code, response)) {
+    bool sent = _transport->sendTelemetry(body, code, response);
+    _lastStatusCode = code;
+    if (sent) {
       if (code >= 200 && code < 300) {
         parseAndDispatchResponse(response);
         clearPayload();
@@ -799,7 +815,7 @@ bool MbedoConnect::send() {
   if (_offlineBufferEnabled) {
     _telemetryDoc["queued"] = true;
     String queuedBody;
-    queuedBody.reserve(measureJson(_telemetryDoc) + 1);
+    queuedBody.reserve(static_cast<unsigned int>(measureJson(_telemetryDoc) + 1));
     serializeJson(_telemetryDoc, queuedBody);
     enqueueOffline(queuedBody);
     clearPayload();
@@ -814,7 +830,9 @@ bool MbedoConnect::pollCommands() {
 
   int code = 0;
   String response;
-  if (!_transport->pollCommands(code, response)) {
+  bool polled = _transport->pollCommands(code, response);
+  _lastStatusCode = code;
+  if (!polled) {
     return false;
   }
 

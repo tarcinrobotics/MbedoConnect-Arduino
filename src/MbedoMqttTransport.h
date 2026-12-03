@@ -35,6 +35,13 @@ public:
     String& outResponseBody
   ) override;
 
+  inline bool sendAck(
+    const String& ackUrl,
+    const String& payload,
+    int& outStatusCode,
+    String& outResponseBody
+  ) override;
+
   inline void setBroker(const char* brokerHost, uint16_t port = 8883, bool useTls = true);
   inline void setCredentials(const char* username, const char* password);
   inline void setTopics(
@@ -42,6 +49,7 @@ public:
     const char* commandsTopic,
     const char* statusTopic = nullptr
   );
+  inline void setAckTopic(const char* ackTopic);
   inline void setQos(uint8_t qos);
   inline void setKeepAliveInterval(uint16_t seconds);
   inline void setReconnectInterval(unsigned long intervalMs);
@@ -71,8 +79,10 @@ private:
   String _telemetryTopic;
   String _commandsTopic;
   String _statusTopic;
+  String _ackTopic;
   bool _customTopics;
   bool _enableStatusLwt;
+  bool _pingPending;
 
   const char* _rootCa;
   uint16_t _timeoutMs;
@@ -119,6 +129,7 @@ inline MbedoMqttTransport::MbedoMqttTransport(
     _customCreds(false),
     _customTopics(false),
     _enableStatusLwt(true),
+    _pingPending(false),
     _rootCa(nullptr),
     _timeoutMs(5000),
     _keepAliveSec(30),
@@ -157,6 +168,10 @@ inline void MbedoMqttTransport::setTopics(
   _enableStatusLwt = (_statusTopic.length() > 0);
 }
 
+inline void MbedoMqttTransport::setAckTopic(const char* ackTopic) {
+  _ackTopic = ackTopic ? ackTopic : "";
+}
+
 inline void MbedoMqttTransport::setQos(uint8_t qos) {
   _qos = qos > 0 ? 1 : 0;
 }
@@ -183,10 +198,24 @@ inline void MbedoMqttTransport::resolveDefaults() {
     _password = _clientSecret;
   }
   if (!_customTopics) {
-    _telemetryTopic = "mbedo/" + _clientId + "/telemetry";
-    _commandsTopic = "mbedo/" + _clientId + "/commands";
+    _telemetryTopic = "";
+    _telemetryTopic.reserve(18 + _clientId.length());
+    _telemetryTopic += F("mbedo/");
+    _telemetryTopic += _clientId;
+    _telemetryTopic += F("/telemetry");
+
+    _commandsTopic = "";
+    _commandsTopic.reserve(17 + _clientId.length());
+    _commandsTopic += F("mbedo/");
+    _commandsTopic += _clientId;
+    _commandsTopic += F("/commands");
+
     if (_enableStatusLwt) {
-      _statusTopic = "mbedo/" + _clientId + "/status";
+      _statusTopic = "";
+      _statusTopic.reserve(15 + _clientId.length());
+      _statusTopic += F("mbedo/");
+      _statusTopic += _clientId;
+      _statusTopic += F("/status");
     }
   }
 }
@@ -210,6 +239,7 @@ inline void MbedoMqttTransport::end() {
   }
   _socket.stop();
   _connected = false;
+  _pingPending = false;
 }
 
 inline bool MbedoMqttTransport::isReady() const {
@@ -299,12 +329,11 @@ inline bool MbedoMqttTransport::connectBroker() {
   uint8_t remBuf[4];
   size_t remBytes = encodeRemainingLength(varAndPayloadLen, remBuf);
   size_t totalLen = 1 + remBytes + varAndPayloadLen;
-  if (totalLen > 512) {
+  uint8_t pkt[MBEDO_MQTT_TX_BUF_SIZE];
+  if (totalLen > sizeof(pkt)) {
     _socket.stop();
     return false;
   }
-
-  uint8_t pkt[512];
   size_t p = 0;
   pkt[p++] = 0x10;
   memcpy(&pkt[p], remBuf, remBytes);
@@ -342,6 +371,7 @@ inline bool MbedoMqttTransport::connectBroker() {
   }
 
   _connected = true;
+  _pingPending = false;
   _lastTxMs = millis();
   _lastRxMs = _lastTxMs;
 
@@ -362,7 +392,7 @@ inline bool MbedoMqttTransport::publishPacket(const String& topic, const String&
   size_t remBytes = encodeRemainingLength(varLen, remBuf);
 
   uint8_t fixedHeader = static_cast<uint8_t>(0x30 | ((qos & 0x01) << 1) | (retain ? 0x01 : 0x00));
-  uint8_t prefix[260];
+  uint8_t prefix[160];
   if (1 + remBytes + 2 + topic.length() + 2 > sizeof(prefix)) return false;
 
   size_t p = 0;
@@ -407,6 +437,7 @@ inline bool MbedoMqttTransport::publishPacket(const String& topic, const String&
       }
       delay(2);
     }
+    end();
     return false;
   }
 
@@ -423,7 +454,7 @@ inline bool MbedoMqttTransport::subscribeTopic(const String& topic, uint8_t qos)
   uint8_t remBuf[4];
   size_t remBytes = encodeRemainingLength(varLen, remBuf);
 
-  uint8_t pkt[280];
+  uint8_t pkt[160];
   if (1 + remBytes + varLen > sizeof(pkt)) return false;
 
   size_t p = 0;
@@ -477,6 +508,7 @@ inline bool MbedoMqttTransport::readNextPacket(uint8_t& outPacketType, uint16_t&
   uint8_t pktType = firstByte & 0xF0;
   outPacketType = pktType;
   _lastRxMs = millis();
+  _pingPending = false;
 
   if (remLen > 2048) {
     return false;
@@ -515,9 +547,12 @@ inline bool MbedoMqttTransport::readNextPacket(uint8_t& outPacketType, uint16_t&
     uint32_t consumed = 2;
 
     if (consumed + topicLen > remLen) return false;
-    for (uint16_t i = 0; i < topicLen; i++) {
-      uint8_t ch = 0;
-      if (!_socket.readExact(&ch, 1, _timeoutMs)) return false;
+    uint8_t skipBuf[64];
+    uint16_t skipRem = topicLen;
+    while (skipRem > 0) {
+      size_t chunk = skipRem > sizeof(skipBuf) ? sizeof(skipBuf) : static_cast<size_t>(skipRem);
+      if (!_socket.readExact(skipBuf, chunk, _timeoutMs)) return false;
+      skipRem -= static_cast<uint16_t>(chunk);
     }
     consumed += topicLen;
 
@@ -538,7 +573,7 @@ inline bool MbedoMqttTransport::readNextPacket(uint8_t& outPacketType, uint16_t&
       if (!_socket.readExact(buf, chunk, _timeoutMs)) return false;
       buf[chunk] = '\0';
       msg += reinterpret_cast<const char*>(buf);
-      msgLen -= chunk;
+      msgLen -= static_cast<uint32_t>(chunk);
     }
 
     if (qos == 1) {
@@ -561,7 +596,7 @@ inline bool MbedoMqttTransport::readNextPacket(uint8_t& outPacketType, uint16_t&
   while (remLen > 0) {
     size_t chunk = remLen > sizeof(scratch) ? sizeof(scratch) : static_cast<size_t>(remLen);
     if (!_socket.readExact(scratch, chunk, _timeoutMs)) return false;
-    remLen -= chunk;
+    remLen -= static_cast<uint32_t>(chunk);
   }
   return true;
 }
@@ -593,13 +628,19 @@ inline void MbedoMqttTransport::loop() {
   processIncomingPackets();
 
   unsigned long keepAliveMs = static_cast<unsigned long>(_keepAliveSec) * 1000UL;
-  if (_connected && now - _lastTxMs >= keepAliveMs) {
+  if (_connected && _pingPending && (now - _lastRxMs >= keepAliveMs + (keepAliveMs / 2UL))) {
+    Serial.println(F("[MbedoMqtt] Keepalive timeout; reconnecting."));
+    end();
+    return;
+  }
+  if (_connected && !_pingPending && now - _lastTxMs >= keepAliveMs) {
     uint8_t ping[2] = {0xC0, 0x00};
     if (!_socket.writeAll(ping, sizeof(ping))) {
       end();
       return;
     }
     _lastTxMs = now;
+    _pingPending = true;
   }
 }
 
@@ -638,5 +679,27 @@ inline bool MbedoMqttTransport::pollCommands(
   if (dequeueMessage(outResponseBody)) {
     outStatusCode = 200;
   }
+  return true;
+}
+
+inline bool MbedoMqttTransport::sendAck(
+  const String& ackUrl,
+  const String& payload,
+  int& outStatusCode,
+  String& outResponseBody
+) {
+  (void)ackUrl;
+  outStatusCode = 0;
+  outResponseBody = "";
+  if (!isReady()) return false;
+  if (!_connected || !_socket.connected()) {
+    _connected = false;
+    if (!connectBroker()) return false;
+  }
+  const String& targetTopic = _ackTopic.length() > 0 ? _ackTopic : _telemetryTopic;
+  if (!publishPacket(targetTopic, payload, _qos, false)) {
+    return false;
+  }
+  outStatusCode = 200;
   return true;
 }

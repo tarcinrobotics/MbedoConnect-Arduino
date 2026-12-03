@@ -24,7 +24,11 @@ compile_target() {
     local build_path="$CACHE_ROOT/$key/$name"
     mkdir -p "$build_path"
     echo "[COMPILE] $fqbn -> $sketch"
-    arduino-cli compile --fqbn "$fqbn" --library "$LIBRARY_ROOT" --build-path "$build_path" --jobs 0 "$LIBRARY_ROOT/$sketch"
+    local target_fqbn="$fqbn"
+    if [[ "$key" == "esp32" && "$sketch" == "examples/14_BLE_Provisioning" ]]; then
+      target_fqbn="esp32:esp32:esp32:PartitionScheme=huge_app"
+    fi
+    arduino-cli compile --fqbn "$target_fqbn" --library "$LIBRARY_ROOT" --build-path "$build_path" --jobs 0 "$LIBRARY_ROOT/$sketch"
   done
 }
 
@@ -47,8 +51,12 @@ if [[ "$BOARD" == "all" || "$BOARD" == "esp32" ]] && echo "$CORES_JSON" | grep -
       "examples/07_MQTT_Telemetry_And_LWT" \
       "examples/08_EspNow_Mesh_Gateway" \
       "examples/09_CAN_Bus_Telemetry_Bridge" \
-      "examples/10_HTTPS_OTA_And_CaptivePortal"
-    compiled=$((compiled + 10))
+      "examples/10_HTTPS_OTA_And_CaptivePortal" \
+      "examples/12_USB_Serial_Bridge" \
+      "examples/13_CoAP_Edge_Telemetry" \
+      "examples/14_BLE_Provisioning" \
+      "examples/15_LoRa_Gateway_And_Node"
+    compiled=$((compiled + 14))
   fi
 fi
 

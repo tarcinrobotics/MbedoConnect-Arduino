@@ -701,9 +701,9 @@ inline bool MbedoModbusRTU::transactPdu(
   size_t& outRespLen
 ) {
   outRespLen = 0;
-  if (!reqPdu || reqLen == 0 || reqLen + 3 > 256) return false;
+  uint8_t frame[MBEDO_MODBUS_BUF_SIZE];
+  if (!reqPdu || reqLen == 0 || reqLen + 3 > sizeof(frame)) return false;
 
-  uint8_t frame[256];
   frame[0] = slaveId;
   memcpy(&frame[1], reqPdu, reqLen);
   uint16_t crc = computeCrc16(frame, reqLen + 1);
@@ -723,7 +723,7 @@ inline bool MbedoModbusRTU::transactPdu(
     return true;
   }
 
-  uint8_t rx[256];
+  uint8_t rx[MBEDO_MODBUS_BUF_SIZE];
   size_t rxLen = 0;
   unsigned long start = millis();
   unsigned long lastByteMs = start;
@@ -839,7 +839,8 @@ inline bool MbedoModbusTCP::transactPdu(
   size_t& outRespLen
 ) {
   outRespLen = 0;
-  if (!reqPdu || reqLen == 0 || reqLen > 253) return false;
+  uint8_t frame[MBEDO_MODBUS_BUF_SIZE];
+  if (!reqPdu || reqLen == 0 || 7 + reqLen > sizeof(frame)) return false;
   Client* c = activeClient();
   if (!c) return false;
 
@@ -853,7 +854,6 @@ inline bool MbedoModbusTCP::transactPdu(
     }
 
     uint16_t txId = _transactionId++;
-    uint8_t frame[260];
     mbedo_modbus_detail::writeU16BE(&frame[0], txId);
     mbedo_modbus_detail::writeU16BE(&frame[2], 0x0000);
     mbedo_modbus_detail::writeU16BE(&frame[4], static_cast<uint16_t>(reqLen + 1));

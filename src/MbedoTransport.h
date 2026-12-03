@@ -61,4 +61,6 @@ public:
 
   virtual bool supportsPush() const { return false; }
   virtual bool hasPendingPush() const { return false; }
+  // Return true for link-independent transports (e.g. Serial bridge, LoRa) that do not use Wi-Fi/Ethernet.
+  virtual bool managesOwnLink() const { return false; }
 };

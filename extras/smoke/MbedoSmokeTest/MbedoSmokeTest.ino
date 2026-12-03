@@ -2,6 +2,8 @@
 #include <MbedoModbus.h>
 #include <MbedoWsTransport.h>
 #include <MbedoMqttTransport.h>
+#include <MbedoCoapTransport.h>
+#include <MbedoLora.h>
 
 #if defined(ESP32) || defined(ESP8266)
   #include <MbedoEspNow.h>
@@ -16,6 +18,9 @@
 MbedoModbusTCP modbusTcp("192.168.1.50", 502);
 MbedoWsTransport wsTransport("wss://connect.mbedo.in/api/v1/ws");
 MbedoMqttTransport mqttTransport("mqtt.mbedo.in", 8883, true);
+MbedoCoapTransport coapTransport("coap://192.168.1.20:5683/api/v1/telemetry");
+MbedoLoraAtLink loraLink(Serial, MBEDO_LORA_RYLR);
+MbedoLoraGateway loraGateway(loraLink);
 
 #if defined(ESP32) || defined(ESP8266)
 MbedoEspNowGateway espNow;
@@ -34,7 +39,11 @@ void setup() {
   Mbedo.setKeepAlive(true);
   Mbedo.setTransport(&wsTransport);
   Mbedo.setTransport(&mqttTransport);
+  Mbedo.setTransport(&coapTransport);
   Mbedo.setTransport(nullptr);
+
+  loraGateway.addNode("10", "n10");
+  Mbedo.addAdapter(&loraGateway);
 
   modbusTcp.mapHoldingU16(1, 0, "smoke_reg");
   modbusTcp.bindCoilCommand(1, 0, "smoke_coil");

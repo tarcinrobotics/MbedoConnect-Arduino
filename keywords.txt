@@ -15,6 +15,14 @@ MbedoCanAdapter	KEYWORD1
 MbedoOta	KEYWORD1
 MbedoCaptivePortal	KEYWORD1
 MbedoSerialTransport	KEYWORD1
+MbedoCoapTransport	KEYWORD1
+MbedoBleProvisioning	KEYWORD1
+IMbedoLoraLink	KEYWORD1
+MbedoLoraAtLink	KEYWORD1
+MbedoLoraSpiLink	KEYWORD1
+MbedoLoraCallbackLink	KEYWORD1
+MbedoLoraGateway	KEYWORD1
+MbedoLoraTransport	KEYWORD1
 
 # Methods & Functions
 begin	KEYWORD2
@@ -36,6 +44,8 @@ isConnected	KEYWORD2
 getClientId	KEYWORD2
 setServerUrl	KEYWORD2
 setSendTimeout	KEYWORD2
+setWiFiRetryInterval	KEYWORD2
+getLastStatusCode	KEYWORD2
 setTransport	KEYWORD2
 getTransport	KEYWORD2
 setClient	KEYWORD2
@@ -100,11 +110,25 @@ isPortalActive	KEYWORD2
 setAutoStartOnDisconnect	KEYWORD2
 onCredentialsSaved	KEYWORD2
 setTlsBufferSizes	KEYWORD2
+setConfirmable	KEYWORD2
+setMaxRetries	KEYWORD2
+setPaths	KEYWORD2
+setUdp	KEYWORD2
+setAckTopic	KEYWORD2
+setAutoStartWhenUnprovisioned	KEYWORD2
+setAutoStopOnConnect	KEYWORD2
+addNode	KEYWORD2
+bindCommandNode	KEYWORD2
+sendToNode	KEYWORD2
+setIncludeRadioMetrics	KEYWORD2
+setGatewayTarget	KEYWORD2
+setAttachClientId	KEYWORD2
 
 # Constants
 MBEDO_DEFAULT_SERVER_URL	LITERAL1
 MBEDO_DEFAULT_COMMANDS_URL	LITERAL1
 MBEDO_DEFAULT_WS_URL	LITERAL1
+MBEDO_DEFAULT_COAP_URL	LITERAL1
 MBEDO_DEFAULT_ACK_URL	LITERAL1
 MBEDO_LOW_MEMORY	LITERAL1
 MBEDO_NO_WIFI	LITERAL1

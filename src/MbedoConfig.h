@@ -5,7 +5,7 @@
  * Define MBEDO_LOW_MEMORY (or specific overrides) before #include <MbedoConnect.h>
  * to tune static RAM usage on constrained boards.
  */
-#if !defined(MBEDO_LOW_MEMORY) && (defined(ESP8266) || defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS) || defined(ARDUINO_ARCH_AVR) || defined(ARDUINO_ARCH_SAMD))
+#if !defined(MBEDO_LOW_MEMORY) && (defined(ESP8266) || defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_ARCH_RENESAS) || defined(ARDUINO_ARCH_AVR) || defined(ARDUINO_ARCH_SAMD) || defined(STM32F1) || defined(ARDUINO_BLUEPILL_F103C8))
   #define MBEDO_LOW_MEMORY 1
 #endif
 
@@ -33,6 +33,10 @@
 
 #ifndef MBEDO_DEFAULT_WS_URL
 #define MBEDO_DEFAULT_WS_URL "wss://connect.mbedo.in/api/v1/ws"
+#endif
+
+#ifndef MBEDO_DEFAULT_COAP_URL
+#define MBEDO_DEFAULT_COAP_URL "coap://connect.mbedo.in:5683/api/v1/telemetry"
 #endif
 
 #ifndef MBEDO_PUSH_QUEUE_SIZE
@@ -110,5 +114,51 @@
     #define MBEDO_DEFAULT_KEEP_ALIVE 0
   #else
     #define MBEDO_DEFAULT_KEEP_ALIVE 1
+  #endif
+#endif
+
+#ifndef MBEDO_MAX_HTTP_RESPONSE
+  #if defined(ARDUINO_ARCH_AVR)
+    #define MBEDO_MAX_HTTP_RESPONSE 512
+  #elif defined(MBEDO_LOW_MEMORY)
+    #define MBEDO_MAX_HTTP_RESPONSE 2048
+  #else
+    #define MBEDO_MAX_HTTP_RESPONSE 4096
+  #endif
+#endif
+
+#ifndef MBEDO_MODBUS_BUF_SIZE
+  #if defined(ARDUINO_ARCH_AVR)
+    #define MBEDO_MODBUS_BUF_SIZE 96
+  #elif defined(MBEDO_LOW_MEMORY)
+    #define MBEDO_MODBUS_BUF_SIZE 128
+  #else
+    #define MBEDO_MODBUS_BUF_SIZE 256
+  #endif
+#endif
+
+#ifndef MBEDO_MQTT_TX_BUF_SIZE
+  #if defined(ARDUINO_ARCH_AVR)
+    #define MBEDO_MQTT_TX_BUF_SIZE 192
+  #elif defined(MBEDO_LOW_MEMORY)
+    #define MBEDO_MQTT_TX_BUF_SIZE 256
+  #else
+    #define MBEDO_MQTT_TX_BUF_SIZE 512
+  #endif
+#endif
+
+#ifndef MBEDO_LORA_MAX_PEERS
+  #ifdef MBEDO_LOW_MEMORY
+    #define MBEDO_LORA_MAX_PEERS 8
+  #else
+    #define MBEDO_LORA_MAX_PEERS 16
+  #endif
+#endif
+
+#ifndef MBEDO_LORA_QUEUE_SIZE
+  #ifdef MBEDO_LOW_MEMORY
+    #define MBEDO_LORA_QUEUE_SIZE 3
+  #else
+    #define MBEDO_LORA_QUEUE_SIZE 6
   #endif
 #endif

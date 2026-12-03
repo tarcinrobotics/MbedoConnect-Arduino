@@ -11,6 +11,8 @@
  */
 class MbedoHttpTransport : public IMbedoTransport {
 public:
+  struct NativeState;
+
   MbedoHttpTransport();
   ~MbedoHttpTransport() override;
 
@@ -37,9 +39,7 @@ public:
     String& outResponseBody
   ) override;
 
-#if MBEDO_HAS_BEARSSL
   void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes);
-#endif
 
 private:
   String _clientId;
@@ -55,20 +55,12 @@ private:
   bool _customClientIsTls;
   MbedoLinkReadyCallback _linkReady;
 
-#if MBEDO_HAS_NATIVE_HTTPCLIENT
-  #if MBEDO_HAS_BEARSSL
-  BearSSL::WiFiClientSecure _tlsClient;
-  BearSSL::X509List* _cert;
-  BearSSL::Session _tlsSession;
-  #else
-  WiFiClientSecure _tlsClient;
-  #endif
-  WiFiClient _plainClient;
-  HTTPClient _http;
-  bool _tlsInitialized;
+  NativeState* _native;
+  uint16_t _tlsRxBytes;
+  uint16_t _tlsTxBytes;
 
   void resetConnections();
-#endif
+  bool ensureNativeState();
 
   bool performViaClient(
     Client* client,

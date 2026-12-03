@@ -177,11 +177,11 @@ inline bool MbedoCanAdapter::begin(MbedoConnect& client) {
   twai_filter_config_t fCfg = TWAI_FILTER_CONFIG_ACCEPT_ALL();
 
   if (twai_driver_install(&gCfg, &tCfg, &fCfg) != ESP_OK) {
-    Serial.println("[MbedoCan] TWAI driver install failed.");
+    Serial.println(F("[MbedoCan] TWAI driver install failed."));
     return false;
   }
   if (twai_start() != ESP_OK) {
-    Serial.println("[MbedoCan] TWAI start failed.");
+    Serial.println(F("[MbedoCan] TWAI start failed."));
     return false;
   }
   _started = true;
@@ -196,7 +196,7 @@ inline bool MbedoCanAdapter::begin(MbedoConnect& client) {
   }
   _started = CAN.begin(br);
   if (!_started) {
-    Serial.println("[MbedoCan] CAN.begin failed.");
+    Serial.println(F("[MbedoCan] CAN.begin failed."));
   }
 #endif
   return _started;

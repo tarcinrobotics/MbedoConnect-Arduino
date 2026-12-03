@@ -101,7 +101,10 @@ $targets = @(
         'examples/08_EspNow_Mesh_Gateway',
         'examples/09_CAN_Bus_Telemetry_Bridge',
         'examples/10_HTTPS_OTA_And_CaptivePortal',
-        'examples/12_USB_Serial_Bridge'
+        'examples/12_USB_Serial_Bridge',
+        'examples/13_CoAP_Edge_Telemetry',
+        'examples/14_BLE_Provisioning',
+        'examples/15_LoRa_Gateway_And_Node'
       )
     }
   },
@@ -120,7 +123,9 @@ $targets = @(
         'examples/07_MQTT_Telemetry_And_LWT',
         'examples/08_EspNow_Mesh_Gateway',
         'examples/10_HTTPS_OTA_And_CaptivePortal',
-        'examples/12_USB_Serial_Bridge'
+        'examples/12_USB_Serial_Bridge',
+        'examples/13_CoAP_Edge_Telemetry',
+        'examples/15_LoRa_Gateway_And_Node'
       )
     }
   },
@@ -138,7 +143,9 @@ $targets = @(
         'examples/06_WebSocket_Realtime_Control',
         'examples/07_MQTT_Telemetry_And_LWT',
         'examples/09_CAN_Bus_Telemetry_Bridge',
-        'examples/12_USB_Serial_Bridge'
+        'examples/12_USB_Serial_Bridge',
+        'examples/13_CoAP_Edge_Telemetry',
+        'examples/15_LoRa_Gateway_And_Node'
       )
     }
   },
@@ -166,7 +173,9 @@ $targets = @(
         'examples/05_Modbus_TCP_Bridge',
         'examples/06_WebSocket_Realtime_Control',
         'examples/07_MQTT_Telemetry_And_LWT',
-        'examples/12_USB_Serial_Bridge'
+        'examples/12_USB_Serial_Bridge',
+        'examples/13_CoAP_Edge_Telemetry',
+        'examples/15_LoRa_Gateway_And_Node'
       )
     }
   },
@@ -175,14 +184,18 @@ $targets = @(
     Core     = 'arduino:samd'
     Fqbn     = 'arduino:samd:nano_33_iot'
     BoardUrl = ''
-    Sketches = if ($Suite -eq 'smoke') { @('examples/12_USB_Serial_Bridge') } else {
+    Sketches = if ($installedLibs -contains 'WiFiNINA' -and $Suite -eq 'full') {
       @(
         'examples/01_QuickStart_HTTPS',
         'examples/03_Spaces_Appliance_Control',
         'examples/06_WebSocket_Realtime_Control',
         'examples/07_MQTT_Telemetry_And_LWT',
-        'examples/12_USB_Serial_Bridge'
+        'examples/12_USB_Serial_Bridge',
+        'examples/13_CoAP_Edge_Telemetry',
+        'examples/15_LoRa_Gateway_And_Node'
       )
+    } else {
+      @('examples/12_USB_Serial_Bridge')
     }
   },
   @{
@@ -247,8 +260,12 @@ if (-not $Sequential -and $activeTargets.Count -gt 1) {
         $sketchName = Split-Path -Leaf $relSketch
         $buildPath = Join-Path (Join-Path $CacheRoot $TargetObj.Key) $sketchName
         New-Item -ItemType Directory -Path $buildPath -Force | Out-Null
-        Write-Output "[COMPILE] $($TargetObj.Fqbn) -> $relSketch"
-        $out = & $Cli compile --fqbn $TargetObj.Fqbn --library $LibRoot --build-path $buildPath --jobs 0 $sketchPath 2>&1
+        $fqbn = $TargetObj.Fqbn
+        if ($TargetObj.Key -eq 'esp32' -and $relSketch -eq 'examples/14_BLE_Provisioning') {
+          $fqbn = 'esp32:esp32:esp32:PartitionScheme=huge_app'
+        }
+        Write-Output "[COMPILE] $fqbn -> $relSketch"
+        $out = & $Cli compile --fqbn $fqbn --library $LibRoot --build-path $buildPath --jobs 0 $sketchPath 2>&1
         $out | ForEach-Object { Write-Output $_ }
         if ($LASTEXITCODE -ne 0) {
           throw "Compilation failed for $relSketch ($($TargetObj.Fqbn))."
@@ -286,8 +303,12 @@ if (-not $Sequential -and $activeTargets.Count -gt 1) {
       $sketchName = Split-Path -Leaf $relSketch
       $buildPath = Join-Path (Join-Path $BuildCacheRoot $target.Key) $sketchName
       New-Item -ItemType Directory -Path $buildPath -Force | Out-Null
-      Write-Host "[COMPILE] $($target.Fqbn) -> $relSketch" -ForegroundColor Green
-      & $ArduinoCli compile --fqbn $target.Fqbn --library $LibraryRoot --build-path $buildPath --jobs 0 $sketchPath
+      $fqbn = $target.Fqbn
+      if ($target.Key -eq 'esp32' -and $relSketch -eq 'examples/14_BLE_Provisioning') {
+        $fqbn = 'esp32:esp32:esp32:PartitionScheme=huge_app'
+      }
+      Write-Host "[COMPILE] $fqbn -> $relSketch" -ForegroundColor Green
+      & $ArduinoCli compile --fqbn $fqbn --library $LibraryRoot --build-path $buildPath --jobs 0 $sketchPath
       if ($LASTEXITCODE -ne 0) {
         throw "Compilation failed for $relSketch ($($target.Fqbn))."
       }

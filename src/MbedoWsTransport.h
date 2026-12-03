@@ -8,7 +8,7 @@ namespace mbedo_ws_detail {
 static inline String base64Encode(const uint8_t* data, size_t len) {
   static const char B64_TABLE[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   String out;
-  out.reserve(((len + 2) / 3) * 4);
+  out.reserve(static_cast<unsigned int>(((len + 2) / 3) * 4));
   for (size_t i = 0; i < len; i += 3) {
     uint32_t b = static_cast<uint32_t>(data[i]) << 16;
     if (i + 1 < len) b |= static_cast<uint32_t>(data[i + 1]) << 8;
@@ -158,9 +158,12 @@ private:
   unsigned long _pingIntervalMs;
   unsigned long _reconnectIntervalMs;
   unsigned long _lastPingMs;
+  unsigned long _lastRxMs;
   unsigned long _lastConnectAttemptMs;
 
   MbedoSocketClient _socket;
+  String _rxFragBuf;
+  uint8_t _rxFragOpcode;
   String _rxQueue[MBEDO_PUSH_QUEUE_SIZE];
   uint8_t _rxHead;
   uint8_t _rxTail;
@@ -187,7 +190,9 @@ inline MbedoWsTransport::MbedoWsTransport(const char* wsUrl)
     _pingIntervalMs(20000),
     _reconnectIntervalMs(5000),
     _lastPingMs(0),
+    _lastRxMs(0),
     _lastConnectAttemptMs(0),
+    _rxFragOpcode(0),
     _rxHead(0),
     _rxTail(0),
     _rxCount(0) {
@@ -261,6 +266,8 @@ inline void MbedoWsTransport::end() {
   }
   _socket.stop();
   _connected = false;
+  _rxFragBuf = "";
+  _rxFragOpcode = 0;
 }
 
 inline bool MbedoWsTransport::isReady() const {
@@ -307,21 +314,27 @@ inline bool MbedoWsTransport::connectHandshake() {
   }
   String wsKey = mbedo_ws_detail::base64Encode(nonce, sizeof(nonce));
 
-  String hostHeader = _host;
+  String hostHeader;
+  hostHeader.reserve(_host.length() + 8);
+  hostHeader += _host;
   if (_port != (_useTls ? 443 : 80)) {
-    hostHeader += ":" + String(_port);
+    hostHeader += ':';
+    hostHeader += _port;
   }
 
   String req;
-  req.reserve(320);
-  req += "GET " + _path + " HTTP/1.1\r\n";
-  req += "Host: " + hostHeader + "\r\n";
-  req += "Upgrade: websocket\r\n";
-  req += "Connection: Upgrade\r\n";
-  req += "Sec-WebSocket-Key: " + wsKey + "\r\n";
-  req += "Sec-WebSocket-Version: 13\r\n";
-  req += "x-client-id: " + _clientId + "\r\n";
-  req += "x-client-secret: " + _clientSecret + "\r\n\r\n";
+  req.reserve(static_cast<unsigned int>(256 + _path.length() + hostHeader.length() + _clientId.length() + _clientSecret.length()));
+  req += F("GET ");
+  req += _path;
+  req += F(" HTTP/1.1\r\nHost: ");
+  req += hostHeader;
+  req += F("\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ");
+  req += wsKey;
+  req += F("\r\nSec-WebSocket-Version: 13\r\nx-client-id: ");
+  req += _clientId;
+  req += F("\r\nx-client-secret: ");
+  req += _clientSecret;
+  req += F("\r\n\r\n");
 
   if (!_socket.writeAll(reinterpret_cast<const uint8_t*>(req.c_str()), req.length())) {
     Serial.println(F("[MbedoWs] Failed writing HTTP Upgrade request."));
@@ -355,7 +368,7 @@ inline bool MbedoWsTransport::connectHandshake() {
     if (lower.startsWith("upgrade:") && lower.indexOf("websocket") >= 0) {
       upgradeOk = true;
     } else if (lower.startsWith("sec-websocket-accept:")) {
-      String val = line.substring(strlen("sec-websocket-accept:"));
+      String val = line.substring(static_cast<unsigned int>(strlen("sec-websocket-accept:")));
       val.trim();
       acceptOk = (val == acceptExpected);
     }
@@ -369,6 +382,9 @@ inline bool MbedoWsTransport::connectHandshake() {
 
   _connected = true;
   _lastPingMs = millis();
+  _lastRxMs = _lastPingMs;
+  _rxFragBuf = "";
+  _rxFragOpcode = 0;
   Serial.println(F("[MbedoWs] Connected."));
   return true;
 }
@@ -429,6 +445,7 @@ inline void MbedoWsTransport::processIncomingFrames() {
       return;
     }
 
+    bool fin = (hdr[0] & 0x80) != 0;
     uint8_t opcode = hdr[0] & 0x0F;
     bool masked = (hdr[1] & 0x80) != 0;
     uint64_t payloadLen = hdr[1] & 0x7F;
@@ -487,14 +504,36 @@ inline void MbedoWsTransport::processIncomingFrames() {
       }
     }
 
+    _lastRxMs = millis();
+
     if (opcode == 0x08) {
       end();
       return;
     } else if (opcode == 0x09) {
       sendFrame(0x0A, reinterpret_cast<const uint8_t*>(msg.c_str()), msg.length());
+    } else if (opcode == 0x0A) {
+      // Pong received; _lastRxMs already refreshed above.
     } else if (opcode == 0x01 || opcode == 0x02) {
-      if (msg.length() > 0) {
-        enqueueMessage(msg);
+      if (fin) {
+        if (msg.length() > 0) {
+          enqueueMessage(msg);
+        }
+        _rxFragBuf = "";
+        _rxFragOpcode = 0;
+      } else {
+        _rxFragOpcode = opcode;
+        _rxFragBuf = msg;
+      }
+    } else if (opcode == 0x00 && (_rxFragOpcode == 0x01 || _rxFragOpcode == 0x02)) {
+      if (_rxFragBuf.length() + msg.length() <= 2048) {
+        _rxFragBuf += msg;
+      }
+      if (fin) {
+        if (_rxFragBuf.length() > 0) {
+          enqueueMessage(_rxFragBuf);
+        }
+        _rxFragBuf = "";
+        _rxFragOpcode = 0;
       }
     }
   }
@@ -515,9 +554,17 @@ inline void MbedoWsTransport::loop() {
 
   processIncomingFrames();
 
-  if (_connected && _pingIntervalMs > 0 && now - _lastPingMs >= _pingIntervalMs) {
-    _lastPingMs = now;
-    sendFrame(0x09, nullptr, 0);
+  if (_connected && _pingIntervalMs > 0) {
+    unsigned long rxTimeoutMs = (_pingIntervalMs * 2UL) + (_pingIntervalMs / 2UL);
+    if (now - _lastRxMs >= rxTimeoutMs) {
+      Serial.println(F("[MbedoWs] Ping timeout; reconnecting."));
+      end();
+      return;
+    }
+    if (now - _lastPingMs >= _pingIntervalMs) {
+      _lastPingMs = now;
+      sendFrame(0x09, nullptr, 0);
+    }
   }
 }
 
@@ -540,13 +587,21 @@ inline bool MbedoWsTransport::sendTelemetry(
     }
   }
 
-  String frameBody = payload;
   if (_wrapTelemetry) {
-    frameBody = "{\"type\":\"telemetry\",\"clientId\":\"" + _clientId + "\",\"data\":" + payload + "}";
-  }
-
-  if (!sendFrame(0x01, reinterpret_cast<const uint8_t*>(frameBody.c_str()), frameBody.length())) {
-    return false;
+    String frameBody;
+    frameBody.reserve(40 + _clientId.length() + payload.length());
+    frameBody += F("{\"type\":\"telemetry\",\"clientId\":\"");
+    frameBody += _clientId;
+    frameBody += F("\",\"data\":");
+    frameBody += payload;
+    frameBody += '}';
+    if (!sendFrame(0x01, reinterpret_cast<const uint8_t*>(frameBody.c_str()), frameBody.length())) {
+      return false;
+    }
+  } else {
+    if (!sendFrame(0x01, reinterpret_cast<const uint8_t*>(payload.c_str()), payload.length())) {
+      return false;
+    }
   }
 
   outStatusCode = 200;

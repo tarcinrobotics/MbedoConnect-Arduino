@@ -104,8 +104,11 @@ public:
   bool addAdapter(IMbedoProtocolAdapter* adapter);
   void clearAdapters();
 
-  // Toggle persistent HTTP/TLS keep-alive on the default HTTPS transport (ESP32/ESP8266)
+  // Toggle persistent HTTP/TLS keep-alive on the default HTTPS transport (ESP32/ESP8266/Pico W)
   void setKeepAlive(bool enabled);
+
+  // Tune BearSSL RX/TX TLS record buffer sizes on ESP8266 / Pico W (e.g. 1024, 1024)
+  void setTlsBufferSizes(uint16_t rxBytes, uint16_t txBytes);
 
   // Offline telemetry ring buffer (queues failed/offline send() payloads and flushes on reconnect)
   void setOfflineBuffer(bool enabled, uint16_t flushIntervalMs = 250);
@@ -120,6 +123,8 @@ public:
 
   void setServerUrl(const char* serverUrl);
   void setSendTimeout(uint16_t timeoutMs);
+  void setWiFiRetryInterval(unsigned long intervalMs);
+  int getLastStatusCode() const;
   bool isConnected() const;
   const String& getClientId() const;
 
@@ -149,9 +154,13 @@ private:
   unsigned long _lastEveryTickMs;
   unsigned long _pollIntervalMs;
   unsigned long _lastPollMs;
+  int _lastStatusCode;
   bool _credentialsReady;
   bool _keepAlive;
   bool _autoAck;
+#if defined(ESP32)
+  String _serialProvBuf;
+#endif
 
   bool _offlineBufferEnabled;
   uint16_t _offlineFlushIntervalMs;

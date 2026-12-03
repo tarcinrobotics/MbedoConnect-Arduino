@@ -277,13 +277,13 @@ inline bool MbedoEspNowGateway::begin(MbedoConnect& client) {
   instanceRef() = this;
 #if defined(ESP32)
   if (esp_now_init() != ESP_OK) {
-    Serial.println("[MbedoEspNow] esp_now_init failed.");
+    Serial.println(F("[MbedoEspNow] esp_now_init failed."));
     return false;
   }
   esp_now_register_recv_cb(onRecvStatic);
 #else
   if (esp_now_init() != 0) {
-    Serial.println("[MbedoEspNow] esp_now_init failed.");
+    Serial.println(F("[MbedoEspNow] esp_now_init failed."));
     return false;
   }
   esp_now_set_self_role(ESP_NOW_ROLE_COMBO);

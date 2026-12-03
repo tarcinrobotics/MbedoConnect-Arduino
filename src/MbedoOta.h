@@ -232,6 +232,9 @@ inline bool MbedoOta::updateFromUrl(
   WiFiClient* stream = http.getStreamPtr();
   if (!stream) {
     _lastError = "Null HTTP stream";
+#if defined(ESP32)
+    Update.abort();
+#endif
     http.end();
     return false;
   }
@@ -250,6 +253,9 @@ inline bool MbedoOta::updateFromUrl(
         size_t w = Update.write(buf, static_cast<size_t>(readLen));
         if (w != static_cast<size_t>(readLen)) {
           _lastError = "Flash write mismatch";
+#if defined(ESP32)
+          Update.abort();
+#endif
           http.end();
           return false;
         }
@@ -262,6 +268,9 @@ inline bool MbedoOta::updateFromUrl(
     } else {
       if (millis() - lastDataMs > _timeoutMs) {
         _lastError = "OTA stream timeout";
+#if defined(ESP32)
+        Update.abort();
+#endif
         http.end();
         return false;
       }
@@ -280,16 +289,16 @@ inline bool MbedoOta::updateFromUrl(
     return false;
   }
 
-  Serial.print("[MbedoOta] Firmware updated (");
+  Serial.print(F("[MbedoOta] Firmware updated ("));
   Serial.print(totalWritten);
-  Serial.println(" bytes).");
+  Serial.println(F(" bytes)."));
 
   if (_client && _client->getLastRequestId().length() > 0) {
     _client->sendAck(_client->getLastRequestId().c_str(), true, "OTA applied");
   }
 
   if (rebootOnSuccess) {
-    Serial.println("[MbedoOta] Rebooting...");
+    Serial.println(F("[MbedoOta] Rebooting..."));
     Serial.flush();
     delay(250);
     ESP.restart();
